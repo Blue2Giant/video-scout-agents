@@ -1,96 +1,49 @@
-![Video Scout · Multi-agent video search](docs/assets/banner.png)
+![Video Scout · 四个 Agent Loop 并行检索游泳比赛，首轮无入选后按泳姿换词，再核验画面并汇总](docs/assets/agent-loop.gif)
 
-<p align="center"><strong>用自然语言找视频，拿到可核对的原页链接和画面时间点。</strong></p>
+<p align="center"><strong>用一句话找视频，导出带时间点的核验清单。</strong></p>
 <p align="center">
-  <a href="#快速开始">快速开始</a> ·
-  <a href="INSTALL.md">安装与网关</a> ·
-  <a href="docs/guide.md">操作手册</a> ·
+  <a href="INSTALL.md">安装配置</a> ·
+  <a href="docs/guide.md">使用手册</a> ·
   <a href="docs/reviews.md">审核与成本</a> ·
-  <a href="SECURITY.md">安全说明</a>
+  <a href="SECURITY.md">安全</a> ·
+  <a href="CONTRIBUTING.md">贡献</a>
 </p>
 
-Video Scout 是一个在本机运行的多 Agent 视频寻源工具。它把需求分成多个检索方向，核验原页和公开预览，按视频 ID 与画面去重，边找边生成 CSV 和 Excel。支持 macOS 和 Linux，使用 Python 3.12 与 Hugging Face smolagents。
+**Video Scout** 是基于 [smolagents](https://github.com/huggingface/smolagents) 的本地视频寻源工具。在这段合成演示中，首轮只搜到赛事公告。Planner 随即按泳姿拆分关键词，四个分支各找到一条比赛视频。
 
-> 帮我在 YouTube 找 20 条游泳比赛视频，优先蛙泳和蝶泳，每条至少 3 分钟。排除我手里的清单，每位作者最多 2 条。
+<details>
+<summary>展开实时看板动图与 Agent 分工</summary>
 
-把这句话粘到任务窗口，选择已有的表格，再核对系统识别的条件与预算。点击下面的动图可以查看完整看板。
+[![四个分支的检索进度、入选时长与 Token 用量，点击查看完整看板](docs/assets/dashboard.gif)](docs/assets/dashboard.png)
 
-[![合成演示中四个分支并行检索、初审、画面复审和提交结果](docs/assets/dashboard.gif)](docs/assets/dashboard.png)
+- **规划与检索**　一个 Planner 协调 1–8 个 Loop。各分支共享候选队列，[Agent Reach](https://github.com/Panniantong/Agent-Reach) 和 [SearXNG](https://github.com/searxng/searxng) 分别排队、并行检索。
+- **独立复审**　初审检查原页标题、简介和时长。画面复审只看需求和抽样画面，不看标题或初审结论。CLIP 和 FAISS 找出相似视频，疑似重复项交给仲裁 Agent。
+- **进度与预算**　看板按分支显示入选时长、Token 和预估费用。各分支共用任务预算，可暂停并从断点继续。
 
-*演示使用合成数据。运行真实任务时，看板会按分支显示已收集的整片时长、待处理候选、模型用量和预估费用。*
+[查看完整看板](docs/assets/dashboard.png) · [查看静态架构图](docs/assets/pipeline.png)
+
+</details>
 
 ## 快速开始
 
-准备好 Bash、[uv](https://docs.astral.sh/uv/)、curl、tar、gzip 和 unzip，在仓库根目录执行以下命令。首次安装联网获取依赖及本地视觉模型。
+在 macOS 或 Linux 上先安装 [uv](https://docs.astral.sh/uv/)。首次安装会联网下载依赖和视觉模型，离线演示无需 API Key。
 
 ```bash
+git clone https://github.com/Blue2Giant/video-scout-agents.git
+cd video-scout-agents
 bash setup-cli.sh --standalone
 export PATH="$HOME/.local/bin:$PATH"
-video-scout
+video-scout --demo --loops 4
 ```
 
-点击 **离线演示**，无需 API Key 即可看完一次寻源流程。也可以直接用终端测算任务规模，下面的命令不会联系模型或搜索网站。
+## 发起一次寻源
 
-```bash
-video-scout --plan-only 游泳 --platform youtube --total-hours 10 --loops 4
-```
+> 只在 YouTube 找 20 条游泳比赛视频，每条至少 3 分钟，每位作者最多 2 条，排除教学和赛事预告。
 
-### 开始真实寻源
+1. 运行 `video-scout configure` [配置网关与模型](INSTALL.md#模型和密钥)，再运行 `video-scout` 打开任务窗口。
+2. 粘贴需求，点击 **识别需求**。可在 **已有结果** 中选择旧任务或导入 XLSX、CSV、TSV 排重。
+3. 真实任务可能产生模型费用。核对平台、数量、时长和预算后，点击 **开始寻源**。
 
-1. 在终端运行 `video-scout configure`，输入支持 Responses API 的网关、精确模型 ID、费率和密钥环境变量名。详见[配置指南](INSTALL.md#模型和密钥)。
-2. 重新启动 `video-scout`，输入需求。先用 **识别需求** 检查主题、平台、单条时长和累计目标。附加 CSV、TSV 或 XLSX 可预先排重。
-3. 核对 Token 与美元上限，点击 **开始寻源**。确认后可能产生模型费用。可以随时 **暂停并保存**，在 **全部任务** 中查看或继续。
+每入选一条视频，程序就把原页链接、时长和命中时间点写入 CSV，并定期更新 Excel。任务可随时暂停、断点续跑。
 
-| 你关心的事 | 程序如何处理 |
-| --- | --- |
-| 一直搜到同一批链接 | 启动时建立历史索引。规划器按新增量调整关键词，各分支共用候选队列 |
-| 只想找指定画风的动画 | 元信息初审排除明显教程，画面复审分别检查画风和动画场景 |
-| 预算和进度 | 各分支共用账本，调用前预留，收到回执后结算。达到执行上限或预算不足会停止派单 |
-| 中途需要拿到结果 | 入选后更新 CSV，定期写出阶段 Excel。暂停或结束时生成工作簿和离线回放 |
-
-## Agent 如何协作
-
-![全局规划、并行检索、独立审核、去重与写入的流程](docs/assets/pipeline.png)
-
-一个全局 Planner 给 1–8 个 Loop 分配互补的关键词。[Agent Reach](https://github.com/Panniantong/Agent-Reach) 和 [SearXNG](https://github.com/searxng/searxng) 各自排队，可以并行工作。每个 Loop 可以使用初审、画面复审和重复仲裁三个角色。程序负责联网、校验、计费和写入，模型只返回结构化判断。
-
-严格模式使用 YouTube 或 B 站的公开时间轴预览。入选项必须有足够的可辨画面，命中位置超过一半。模型抽样可能误判，**入选时长是整片时长**。请打开时间点确认是否适合使用。程序不下载视频文件，不判断素材授权。
-
-## 常用命令
-
-```bash
-# 只读取已有表格，统计可排除的视频和频道
-video-scout --index-only --existing previous.xlsx
-
-# 查看历史任务
-video-scout --list-sessions
-
-# Linux 服务器上启动本机看板
-video-scout ui --no-open --port 8978
-```
-
-下面是会直接使用网关的命令。先确认费率、限额和目标任务。
-
-```bash
-video-scout "工笔画风的动画" --count 5 --loops 3 --vision strict \
-  --token-budget 100000 --budget-usd 0.50
-
-# 将 RUN_ID 替换成实际的任务编号
-video-scout --resume RUN_ID
-```
-
-## 项目导航
-
-| 目录 | 内容 |
-| --- | --- |
-| `src/` | 规划、工具调度、画面复审、CLIP 与 FAISS 索引、SQLite 断点、预算和导出 |
-| `static/` | 本地任务窗口、实时看板、多分类进度与流程动画 |
-| `tests/` | 离线回归测试、故障注入和模拟模型回执 |
-| `docs/` | [操作手册](docs/guide.md)、[审核与成本](docs/reviews.md)、看板演示与设计源文件 |
-| `scripts/` | 安装文件清单、发布检查和可选工具依赖 |
-
-查看[贡献指南](CONTRIBUTING.md)了解测试与打包。分享前请阅读[安全说明](SECURITY.md)，尤其是网关凭据、表格和本地任务目录的处理。
-
----
-
-**English** · Video Scout is a local-first video research tool for macOS and Linux. Run `bash setup-cli.sh --standalone`, then `~/.local/bin/video-scout --demo --loops 4` for a synthetic walkthrough. Live searches require a compatible Responses API provider. The app exports original links, sampled timestamps and review evidence without downloading video files.
+默认严格模式使用 YouTube 或 B 站公开的时间轴预览，无需下载视频。**累计时长按整片计算**。使用素材前，请按命中时间点回看并确认授权。
