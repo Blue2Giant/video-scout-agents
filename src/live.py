@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import json, secrets, threading, time, webbrowser
 from meter import LIMITS, attributable, is_uncapped
+from standalone import public_stage_workers
 
 ROOT=Path(__file__).resolve().parents[1]
 NAMES=dict(export="阶段导出",planner="规划",reviewer="元数据初审",auditor="画面复审",arbitrator="重复仲裁")
@@ -194,6 +195,9 @@ class Panel:
         if "pending" in e:s["progress"]["pending"]=e["pending"]
         queue={k:e[k] for k in ("reserved","known","seconds","facets","high","low","reason","remaining_checks","active_checks")
                if k in e and isinstance(e[k],(str,int,float))}
+        workers=public_stage_workers(e)
+        if workers and not self.cfg.get("demo"):
+            queue["stage_workers"]=workers
         queue["platforms"]=_public_counts(e.get("platforms",{}))
         if "diversity" in e:
             d=e["diversity"]
@@ -210,6 +214,10 @@ class Panel:
             job=jobs.get(r["loop"])
             r["inflight"]=job["count"] if job else 0
             r["running"]=bool(job and job["running"])
+            for kind in ("link","review","visual"):
+                r.pop(kind+"_active",None)
+                if job and type(job.get(kind)) is int and 0<=job[kind]<=8:
+                    r[kind+"_active"]=job[kind]
             if job:
                 phase=job["phase"]
                 if s["vision"]=="metadata" and phase=="visual":phase="commit"
@@ -218,8 +226,9 @@ class Panel:
                     if r["stage"]!=phase:r["detail"]="正在处理已领取的候选"
                     r["stage"]=phase
                 else:
-                    r.update(stage="queued",detail="等待初审" if phase=="review" else "等待去重与提交")
-            elif r["stage"] in ("queued","review","visual","commit"):
+                    detail={"link":"等待链接核验","review":"等待初审"}.get(phase,"等待去重与提交")
+                    r.update(stage="queued",detail=detail)
+            elif r["stage"] in ("queued","link","review","visual","commit"):
                 r.update(stage="idle",detail="暂无已领取候选")
 
     def _gate(self,e,row,before):
@@ -341,13 +350,15 @@ class Panel:
             text=p["reason"] or "本轮结束"
             if "inflight" in g:g["inflight"]=0
             s["queue"]["reason"]=""
+            for worker in s["queue"].get("stage_workers",{}).values():worker["active"]=0
             for r in s["loops"]:r.update(stage="done",detail="本轮结束",inflight=0,running=False)
         elif t=="reserve":
             text=NAMES[e["role"]]+" · 已预留预算"
             if row and row["stage"]=="retry":
                 row.update(stage="review" if e["role"]=="reviewer" else "visual",detail=text)
         elif t in LIMITS:
-            text=f'{NAMES[t]}回执 · {e["input_tokens"]+e["output_tokens"]:,} Token · ${e["usd"]:.6f}'
+            text=f'{NAMES[t]}回执 · {e["input_tokens"]+e["output_tokens"]:,} Token'
+            if s.get("provider")!="codex-enterprise":text+=f' · ${e["usd"]:.6f}'
             if t=="planner":p["status"]="done"
         elif t=="projection":
             s.update({k:e[k] for k in ("csv","stage","csv_count","stage_count","stage_checked") if k in e})
@@ -412,6 +423,7 @@ class Panel:
         with self.lock:
             s=deepcopy(self.data)
             running=s["status"]=="running"
+            if not running:s["queue"].pop("stage_workers",None)
             tail=max(0,time.monotonic()-self.arrived) if running and s["mode"]!="replay" else 0.
             elapsed=self.runtime+tail
             s["elapsed"]=round(elapsed,3)
@@ -425,6 +437,8 @@ class Panel:
                 tool["busy_ratio"]=round(busy/elapsed,5) if elapsed else None
                 tool["idle_reason"]=self._idle(s,tool)
             for row in s["loops"]:
+                if not running:
+                    for kind in ("link","review","visual"):row.pop(kind+"_active",None)
                 # Retrieval is orthogonal to candidate processing and may overlap it.
                 sources=[t["name"] for t in s["tools"] if t["active"] and t["loop"]==row["loop"]]
                 row["searching"]=sources

@@ -24,7 +24,9 @@ video-scout --demo --loops 4
 
 ## 模型和密钥
 
-离线演示与容量测算无需密钥。公开版没有预设真实网关。首次准备真实寻源，请在终端执行以下命令。
+新安装默认使用 [Codex 企业通道](docs/codex-enterprise.md) 和 `gpt-6.1-sol`。需单独安装[官方 Codex CLI](https://developers.openai.com/codex/cli/)。可用现有企业登录，或在受信任的自动化环境中配置企业令牌。已有持久配置优先。运行 `video-scout configure --show` 查看当前选择。默认模型需要工作区授权，若不可用，用 `--model` 指定工作区支持的模型。
+
+离线演示与容量测算无需密钥。需要使用常规 API 网关时，可在终端执行以下命令。
 
 ```bash
 video-scout configure
@@ -32,17 +34,19 @@ video-scout configure --show
 ```
 
 - **网关** 填写兼容 OpenAI Responses API 的 HTTPS 根地址，省略最后的 `/responses`。仅本机回环地址允许使用 HTTP。
-- **服务商标识** 仅用于标记用量和显示。模型须支持严格函数调用并返回输入和输出 Token 统计。严格画面复审还需图片输入。模型 ID 须与回执完全一致。
+- **服务商标识** Compass 请使用 `compass`，其他兼容网关可使用 `custom`。模型须支持严格函数调用并返回输入和输出 Token 统计。严格画面复审还需图片输入。模型 ID 须与回执完全一致。
 - **价格** 按每百万 Token 的美元价格填写输入、缓存命中、缓存写入、输出四个数字。服务没有特殊缓存价时，前面三项可按相同输入单价填入。换网关或模型需要重新确认单价。
 - **凭据** 优先填写由终端或密钥管理器提供的环境变量名，例如 `SCOUT_MODEL_KEY`。配置中只保存变量名。留空后也可选择不回显输入，直接保存的密钥将以明文写入权限 0600 的用户配置。
 
 也可以通过下列命令设置。需要提前提供实际网关、模型、费率和密钥对应的环境变量。命令参数里只出现密钥的变量名。
 
 ```bash
-video-scout configure --provider custom \
+video-scout configure --provider compass \
   --gateway "$SCOUT_GATEWAY" --model "$SCOUT_MODEL" \
   --rates "$SCOUT_RATES" --api-key-env SCOUT_MODEL_KEY
 ```
+
+上面的命令会把 Compass 设为默认网关。用 `video-scout configure --provider codex-enterprise` 切回企业通道并保留该网关配置。之后可用 `video-scout ui --provider compass` 仅为本次窗口切换。
 
 默认配置在 `~/.config/video-scout/public-profile.json`。执行 `video-scout configure --reset` 会清除当前配置。若已配置服务但只想本次临时提供密钥，可用 `video-scout ui --api-key-stdin`。切换网关不会继承前一个网关的凭据。修改配置后重新启动任务窗口。
 

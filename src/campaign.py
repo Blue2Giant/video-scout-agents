@@ -12,6 +12,9 @@ class Campaign:
         self.lock=RLock()
         self.started=now()
         self.cfg={k:cfg.get(k) for k in ("model","provider","uncapped","shared_budget","token_budget","budget_usd")}
+        if cfg.get("provider")=="codex-enterprise":
+            import cli_config
+            if cli_config.is_plan():self.cfg["plan_account"]=cli_config.plan_account()
         self.cfg.update(platform=" / ".join(cfg.get("platforms",[])),title="分类寻源 · "+"、".join(topics))
         self.tasks=[dict(topic=t,job="",status="waiting",target_seconds=cfg["total_seconds"],seconds=0,
                          count=0,checked=0,tokens=0,usd=0.,reserved_tokens=0,reserved_usd=0.,round=0,note="",xlsx=False,lanes=[])

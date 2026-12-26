@@ -1,12 +1,12 @@
 """Offline reconciliation of per-loop reservations and realized model charges."""
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from types import SimpleNamespace
 import sqlite3
 
 import pytest
 
-from meter import Meter, StopBudget, current_loop, price
+from meter import Meter, StopBudget, current_loop, digest, price
 
 
 CFG = dict(loops=3, token_budget=1_000_000, budget_usd=10,
@@ -164,3 +164,56 @@ def test_parallel_real_time_ledger_and_reopen_without_snapshot_queries(db):
     finally:
         db.set_trace_callback(None)
     assert not sql
+
+
+def test_visual_miss_shared_between_lanes_and_reopened_only_for_same_job(db,tmp_path):
+    meter=setup_meter(db,[])
+    key=digest(["topic","synthetic pixels"])
+    answer=dict(verdict="no",hits=[],why="静态海报",style_match="yes",animated_scene="no")
+    with context(1):
+        meter.save_visual_miss(key,7,dict(answer,image="data:image/jpeg;base64,AAAA"))
+    with context(3):
+        cached=meter.visual_miss(key)
+        assert cached==(7,answer)
+        cached[1]["hits"].append(3)
+    with closing(sqlite3.connect(tmp_path/"test.sqlite")) as reopened:
+        assert setup_meter(reopened,[]).visual_miss(key)==(7,answer)
+        assert setup_meter(reopened,[],job="different").visual_miss(key) is None
+        assert "base64" not in str(reopened.execute("SELECT * FROM visual_misses").fetchall())
+    assert meter.summary()["calls"]==[]
+
+
+@pytest.mark.parametrize("change",[
+    dict(verdict="yes"),dict(verdict="unsure"),dict(hits=[1]),dict(why=" "),
+    dict(why="data:image/jpeg;base64,AAAA"),dict(animated_scene="no"),
+    dict(style_match="no",animated_scene="unsure"),dict(style_match="yes",animated_scene="yes"),
+    dict(style_match=None,animated_scene=None),
+])
+def test_only_definitive_visual_misses_can_be_cached(db,change):
+    meter=setup_meter(db,[])
+    key=digest("sample")
+    meter.save_visual_miss(key,1,dict(dict(verdict="no",hits=[],why="只有球场"),**change))
+    assert meter.visual_miss(key) is None
+
+
+def test_parallel_visual_cache_is_bounded_and_ledger_independent(db):
+    meter=setup_meter(db,[])
+    other=setup_meter(db,[],job="other")
+    answer=dict(verdict="no",hits=[],why="静态海报")
+    other.save_visual_miss(digest(0),1,answer)
+    meter.reserve("held","auditor","{}",1)
+    before=meter.snapshot()
+    meter.save_visual_miss(digest(0),1,answer)
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda n: meter.save_visual_miss(digest(n),n,answer),range(1,1026)))
+        list(pool.map(lambda n: meter.save_visual_miss(digest("same"),n,answer),range(1,9)))
+    assert meter.visual_miss(digest(0)) is None
+    assert other.visual_miss(digest(0))==(1,answer)
+    assert 1<=meter.visual_miss(digest("same"))[0]<=8
+    assert db.execute("SELECT COUNT(*) FROM visual_misses WHERE job='test'").fetchone()==(1024,)
+    db.execute("DROP TABLE visual_misses")
+    meter.save_visual_miss(digest(1),1,answer)
+    assert meter.visual_miss(digest(1)) is None
+    assert meter.snapshot()==before
+    meter.receipt("held","auditor",USAGE,answer)
+    assert meter.cached("held")==answer and len(meter.summary()["calls"])==1

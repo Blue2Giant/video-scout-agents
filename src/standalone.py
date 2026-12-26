@@ -15,6 +15,21 @@ def _fields(mapping, fields):
             isinstance(mapping[k], (str, int, float, bool))}
 
 
+def public_stage_workers(queue):
+    """Worker counts are scheduler measurements. Candidate and Loop counts are unrelated."""
+    stages = queue.get("stage_workers")
+    public = {}
+    if isinstance(stages, dict):
+        for name in ("link", "review", "visual"):
+            item = stages.get(name)
+            if not isinstance(item, dict):
+                continue
+            active, limit = item.get("active"), item.get("limit")
+            if type(active) is int and type(limit) is int and 0 <= active <= limit:
+                public[name] = dict(active=active, limit=limit)
+    return public
+
+
 def _public(frame):
     # Never serialize the source job config, model responses, or credentials.
     data = _fields(frame, "topic model provider job status stop round rounds elapsed vision retries last_retry isolated last_error")
@@ -30,6 +45,9 @@ def _public(frame):
     data["limits"]["platforms"] = [p for p in limits.get("platforms", []) if isinstance(p, str)]
     queue = frame.get("queue", {})
     data["queue"] = _fields(queue, "reserved known seconds facets high low reason remaining_checks active_checks")
+    workers = public_stage_workers(queue)
+    if workers and frame.get("status") == "running" and data.get("provider") != "offline-demo":
+        data["queue"]["stage_workers"] = workers
     data["queue"]["platforms"] = {k: v for k, v in queue.get("platforms", {}).items()
                                     if isinstance(k, str) and isinstance(v, int)}
     data["diversity"] = _fields(frame.get("diversity", {}), "authors facets platforms")
@@ -38,7 +56,7 @@ def _public(frame):
                        for q in frame.get("queries", [])[-60:]]
     data["query_count"] = frame.get("query_count", len(data["queries"]))
     data["planner"] = _fields(frame.get("planner", {}), "status focus action reason chars")
-    data["loops"] = [dict(_fields(lane, "loop focus stage detail raw fresh checked won inflight running seconds added_seconds"),
+    data["loops"] = [dict(_fields(lane, "loop focus stage detail raw fresh checked won inflight running seconds added_seconds link_active review_active visual_active"),
                           searching=[s for s in lane.get("searching", []) if isinstance(s, str)],
                           queries=[q for q in lane.get("queries", []) if isinstance(q, str)])
                      for lane in frame.get("loops", [])]

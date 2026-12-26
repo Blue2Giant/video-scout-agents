@@ -1,6 +1,7 @@
 """Command-line model profile. Only settings() is safe to pass to logs and agents."""
 import argparse
 import getpass
+from io import StringIO
 import json
 import math
 import os
@@ -17,15 +18,50 @@ import warnings
 BASE = ""
 MODEL = "unconfigured"
 PROVIDER = "custom"
+PLAN = "codex-enterprise"
+PLAN_MODEL = "gpt-6.1-sol"
 PRICES = {"input": 1.5, "cached": 0.075, "write": 1.875, "output": 7.5}
 _DEFAULT = dict(provider=PROVIDER, model=MODEL, gateway=BASE, rates=PRICES)
+_AUTH_FIELDS = {"api_key_env", "key", "compass_env_file"}
+_ENV_LIMIT = 65536
 _active = _DEFAULT
 _SETUP = "模型配置未完成。请执行 video-scout configure，设置网关、模型、四档费率和密钥来源。"
 
 
 def settings():
     """Return a detached, non-secret snapshot, including the selected price table."""
-    return {k: _active[k] for k in ("provider", "model", "gateway")} | {"rates": dict(_active["rates"])}
+    result = {k: _active[k] for k in ("provider", "model", "gateway")} | {"rates": dict(_active["rates"])}
+    if is_plan():
+        result["plan_id"] = _active["plan_id"]
+    return result
+
+
+def is_plan():
+    return _active["provider"] == PLAN
+
+
+def plan_account():
+    if not is_plan():
+        raise RuntimeError("当前未选择 Codex 企业通道。")
+    return _active["plan_account"]
+
+
+def _plan_profile(account, model, identity):
+    if (not isinstance(account, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", account)
+            or not isinstance(model, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,159}", model)
+            or model == MODEL or not isinstance(identity, str) or not re.fullmatch(r"[0-9a-f]{64}", identity)):
+        raise ValueError("Codex 企业通道账号或模型无效。")
+    return dict(provider=PLAN, gateway="codex-app-server-stdio", model=model,
+                plan_id=identity, plan_account=account, rates=dict.fromkeys(PRICES, 0.0))
+
+
+def require_access():
+    """Only at task start. Never hand a plan token to the API-key client."""
+    if is_plan():
+        from codex_provider import check_access
+        check_access(plan_account(),_active["plan_id"])
+    else:
+        api_key()
 
 
 def _path():
@@ -86,9 +122,57 @@ def _secret(value):
     return value
 
 
+def _compass_path(value):
+    if not value or any(ord(c) < 32 for c in value):
+        raise ValueError("Compass 凭据文件路径无效。")
+    try:
+        # Do not resolve symlinks. The actual open must enforce O_NOFOLLOW.
+        return str(Path(value).expanduser().absolute())
+    except (OSError, RuntimeError):
+        raise ValueError("Compass 凭据文件路径无效。") from None
+
+
+def _compass_key(profile):
+    """Read only the named file, without shell expansion or changing the environment."""
+    from dotenv import dotenv_values
+    gateway = profile["gateway"]
+    if profile["provider"].casefold() != "compass" or not gateway.startswith("https://"):
+        raise ValueError("Compass 凭据文件只能用于指定的 HTTPS Compass 网关。")
+    try:
+        fd = os.open(profile["compass_env_file"], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            st = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid()
+                    or st.st_mode & 0o022 or st.st_size > _ENV_LIMIT):
+                raise ValueError
+            raw = stream.read(_ENV_LIMIT + 1)
+            if len(raw) > _ENV_LIMIT:
+                raise ValueError
+        values = dotenv_values(stream=StringIO(raw.decode("utf-8-sig")), interpolate=False)
+    except (OSError, ValueError):
+        raise ValueError("无法安全读取 Compass 凭据文件。请检查所有者、权限、大小和编码。") from None
+    if (values.get("COMPASS_BASE_URL") or "").rstrip("/") != gateway:
+        raise ValueError("Compass 凭据文件中的 COMPASS_BASE_URL 与当前网关不符。")
+    return _secret(values.get("OPENAI_API_KEY"))
+
+
 def _select(previous, overrides):
     if not overrides:
         return previous
+    if overrides.get("provider", previous["provider"]) == PLAN:
+        if overrides.keys() - {"provider", "model", "plan_account"}:
+            raise ValueError("Codex 企业通道不能同时指定自定义网关、费率或 API Key。")
+        from codex_provider import credential_id
+        label = overrides.get("plan_account", previous.get("plan_account", "default"))
+        model = overrides.get("model", previous["model"] if previous["provider"] == PLAN else PLAN_MODEL)
+        profile = _plan_profile(label, model, credential_id(label))
+        if previous["provider"] == PLAN and label == previous["plan_account"] and profile["plan_id"] != previous["plan_id"]:
+            raise ValueError("企业凭据已变更，请使用新标签另建任务或恢复原凭据。")
+        return profile
+    if "plan_account" in overrides:
+        raise ValueError("--plan-account 仅用于 --provider codex-enterprise。")
+    if previous["provider"] == PLAN:
+        raise ValueError("请先运行 video-scout configure --use-gateway 恢复原网关配置。")
     raw_gateway = overrides.get("gateway", previous["gateway"])
     if not raw_gateway:
         raise ValueError(_SETUP)
@@ -111,27 +195,40 @@ def _select(previous, overrides):
         raise ValueError("首次配置或切换模型、网关时，请用 video-scout configure 指定 --rates 输入,缓存命中,缓存写入,输出（美元/百万 Token）。")
     result = dict(provider=provider, gateway=gateway, model=model, rates=rates)
     # A gateway override must never inherit a key or key variable from another endpoint.
-    auth = overrides if {"api_key_env", "key"} & overrides.keys() else (previous if same else {})
-    if "api_key_env" in auth and "key" in auth:
+    inherit = same and provider.casefold() == previous["provider"].casefold()
+    auth = overrides if _AUTH_FIELDS & overrides.keys() else (previous if inherit else {})
+    if len(_AUTH_FIELDS & auth.keys()) > 1:
         raise ValueError("同一配置只能指定一个密钥来源。")
     if "api_key_env" in auth:
         name = auth["api_key_env"]
+        if name == "CODEX_ACCESS_TOKEN":
+            raise ValueError("企业令牌仅用于官方 Codex 进程，不能作为网关 API Key。")
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}", name):
             raise ValueError("--api-key-env 应为环境变量名。")
         result["api_key_env"] = name
     elif "key" in auth:
         result["key"] = _secret(auth["key"])
+    elif "compass_env_file" in auth:
+        path = auth["compass_env_file"]
+        if (provider.casefold() != "compass" or not gateway.startswith("https://")
+                or not isinstance(path, str) or not Path(path).is_absolute() or any(ord(c) < 32 for c in path)):
+            raise ValueError("--compass-env-file 需要有效的文件路径和 HTTPS Compass 网关。")
+        result["compass_env_file"] = path
     return result
 
 
 def api_key():
     """Only a saved or explicit source can supply credentials for this gateway."""
+    if is_plan():
+        raise RuntimeError("Codex 企业通道不使用网关 API Key。")
     if not _active["gateway"] or _active["model"] == MODEL:
         raise RuntimeError(_SETUP)
     if "api_key_env" in _active:
         return _secret(os.getenv(_active["api_key_env"]))
     if "key" in _active:
         return _active["key"]
+    if "compass_env_file" in _active:
+        return _compass_key(_active)
     raise RuntimeError("模型配置未完成。请执行 video-scout configure，或用 --api-key-env 或 --api-key-stdin 为当前网关指定密钥。")
 
 
@@ -151,8 +248,20 @@ def _load():
             profile = json.loads(f.read(32768))
             if profile == {}:
                 return _DEFAULT
+            if isinstance(profile, dict) and profile.get("provider") == PLAN:
+                if set(profile) != {"provider","model","plan_id","plan_account","saved_gateway"}:
+                    raise ValueError
+                plan = _plan_profile(profile["plan_account"], profile["model"], profile["plan_id"])
+                stored = profile["saved_gateway"]
+                if not isinstance(stored, dict) or stored.get("provider") == PLAN:
+                    raise ValueError
+                if stored and (not _DEFAULT.keys() <= stored.keys()
+                               or stored.keys() - _DEFAULT.keys() - _AUTH_FIELDS):
+                    raise ValueError
+                plan["saved_gateway"] = _select(_DEFAULT, stored) if stored else {}
+                return plan
             if (not isinstance(profile, dict) or not _DEFAULT.keys() <= profile.keys()
-                    or profile.keys() - _DEFAULT.keys() - {"api_key_env", "key"}):
+                    or profile.keys() - _DEFAULT.keys() - _AUTH_FIELDS):
                 raise ValueError
             return _select(_DEFAULT, profile)
         except (ValueError, TypeError, AttributeError, RecursionError):
@@ -178,7 +287,8 @@ def _save(profile):
 def add_arguments(parser):
     group = parser.add_argument_group("模型配置（永久设置请用 video-scout configure）")
     for key, help_text in (
-        ("model", "网关回执中的确切模型 ID"), ("provider", f"服务商标识，默认 {PROVIDER}"),
+        ("model", "回执中的确切模型 ID"), ("provider", "未配置时默认 codex-enterprise，可用 compass 选择已配置的 Compass 网关"),
+        ("plan-account", "本次 Codex 企业凭据的本地标签，默认 default"),
         ("gateway", "兼容 OpenAI Responses 的 HTTPS API 根地址"),
         ("rates", "每百万 Token 美元单价，输入,缓存命中,缓存写入,输出"),
     ):
@@ -187,6 +297,13 @@ def add_arguments(parser):
     auth.add_argument("--api-key-env", metavar="NAME", default=argparse.SUPPRESS, help="从指定的环境变量读取密钥")
     auth.add_argument("--api-key-stdin", action="store_true", default=argparse.SUPPRESS,
                       help="从标准输入读取一行密钥，终端输入不回显")
+    # Process private paths in this module only, never in a job's argparse namespace.
+    def private_path(value):
+        if not isinstance(parser, _Parser):
+            raise argparse.ArgumentTypeError("请在程序启动时指定 Compass 凭据文件。")
+        return _compass_path(value)
+    auth.add_argument("--compass-env-file", metavar="PATH", type=private_path, default=argparse.SUPPRESS,
+                      help="仅 Compass 可用，运行时读取与 HTTPS 网关匹配的外部 .env 文件")
 
 
 def _prompt_key(prompt):
@@ -241,6 +358,7 @@ def main(argv):
         argv = argv[1:]
         parser.add_argument("--show", action="store_true", help="显示当前配置，不显示密钥")
         parser.add_argument("--reset", action="store_true", help="恢复未配置状态并清除配置中的密钥")
+        parser.add_argument("--use-gateway", action="store_true", help="从企业通道切回此前保存的 API 网关配置")
     if any(x.split("=", 1)[0] in ("--api-key", "--key", "--token") for x in argv):
         parser.exit(2, "请勿在命令行传入密钥。请使用 --api-key-env 或 --api-key-stdin。\n")
     args, remaining = parser.parse_known_args(argv)
@@ -252,11 +370,35 @@ def main(argv):
         _active = _DEFAULT
         return remaining
     show, reset = opts.pop("show", False), opts.pop("reset", False)
-    if configure and (remaining or ((show or reset) and opts) or (show and reset)):
+    restore = opts.pop("use_gateway", False)
+    if configure and (remaining or ((show or reset or restore) and opts) or sum((show, reset, restore)) > 1):
         parser.error("")
     try:
         current = _DEFAULT if reset else _load()
+        if restore:
+            if current["provider"] != PLAN:
+                raise ValueError("当前未启用持久化的 Codex 企业通道配置。")
+            current = current.get("saved_gateway") or _DEFAULT
+        if not configure and current is _DEFAULT and opts.keys() <= {"model", "plan_account"}:
+            # Offline commands returned above. Never try a gateway if Codex is unavailable.
+            opts["provider"] = PLAN
+        if opts.get("provider", "").casefold() == "compass":
+            # Only restore an explicitly named Compass profile. A different
+            # gateway must not donate its endpoint, rates or API key.
+            saved = current.get("saved_gateway", current)
+            if saved.get("provider", "").casefold() == "compass":
+                current = saved
+                opts["provider"] = saved["provider"]
+            elif "gateway" in opts:
+                current = _DEFAULT
+            else:
+                raise ValueError("尚未配置 Compass。请用 video-scout configure --provider compass 指定网关、模型、费率和密钥来源。")
+        if (opts.get("provider",current["provider"]) == PLAN and
+                ({"api_key_stdin","api_key_env","compass_env_file","gateway","rates"} & opts.keys())):
+            raise ValueError("Codex 企业通道不能同时指定自定义网关、费率或 API Key。")
         if configure and not argv:
+            if current["provider"] == PLAN:
+                raise ValueError("已选择 Codex 企业通道。可用 --model 更改模型，或 --use-gateway 切回网关。")
             opts = _interactive(current)
         if opts.pop("api_key_stdin", False):
             opts["key"] = (_prompt_key("API Key  ") if sys.stdin.isatty()
@@ -265,13 +407,25 @@ def main(argv):
         if not configure:
             return remaining
         if not show:
-            _save({} if reset else _active)
+            if is_plan():
+                saved = {k:_active[k] for k in ("provider","model","plan_account","plan_id")}
+                saved["saved_gateway"] = current.get("saved_gateway", current if current["gateway"] else {})
+            else:
+                saved = {} if reset or _active == _DEFAULT else _active
+            _save(saved)
             print("配置已保存至", _path())
+        if is_plan():
+            print(f"Codex 企业通道 · 账号 {plan_account()} · 模型 {_active['model']}。按企业工作区计量。")
+            print("企业权限说明  https://developers.openai.com/codex/enterprise/access-tokens")
+            raise SystemExit(0)
         if not _active["gateway"]:
-            print("尚未配置模型。以下费率仅为离线演示示例。真实寻源前请执行 video-scout configure。")
+            print(f"默认通道 {PLAN} · 模型 {PLAN_MODEL}。未验证企业授权。可用 --provider compass 选择已配置的 Compass 网关。")
+            raise SystemExit(0)
         print(json.dumps(settings(), ensure_ascii=False, indent=2))
         if "api_key_env" in _active:
             print("密钥来源为指定环境变量。")
+        elif "compass_env_file" in _active:
+            print("密钥来源为外部 Compass 凭据文件，调用时读取并校验网关。")
         elif "key" in _active:
             print("密钥已保存在本机私有配置中。")
         elif _active["gateway"]:
@@ -279,5 +433,5 @@ def main(argv):
         raise SystemExit(0)
     except (OSError, EOFError, getpass.GetPassWarning):
         parser.exit(2, "无法安全读写配置或读取密钥，请检查当前终端及配置权限。\n")
-    except ValueError as e:
+    except (ValueError, RuntimeError) as e:
         parser.exit(2, str(e) + "\n")

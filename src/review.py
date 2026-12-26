@@ -1,6 +1,5 @@
 """Metadata screening, independent visual review, and evidence-based deduplication."""
 import sqlite3
-from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
 from requests import RequestException
 from smolagents.utils import AgentGenerationError, AgentParsingError
@@ -146,8 +145,9 @@ def screen(cfg,team,mem,batch,verify,log,limited=None):
 def detail_checks(cfg,mem,batch,verify,log):
     """Collect the evidence that the writer saves before a paid review."""
     todo=[r for r in batch if not matches(mem,r)]
-    with ThreadPoolExecutor(2) as pool:
-        verified={r["n"]:r for r in pool.map(lambda row:verify_one(verify,row,cfg["vision"]=="strict",log),todo)}
+    # Link concurrency is bounded by the shared stage executor. Avoid
+    # multiplying each configured worker into another private thread pool.
+    verified={r["n"]:verify_one(verify,r,cfg["vision"]=="strict",log) for r in todo}
     rows=[verified[r["n"]] if r["n"] in verified else dict(r,status="历史排除",reason="历史基线已收录") for r in batch]
     log("detail_checks",checked=len(todo),passed=sum(r["status"]=="原页通过" for r in rows))
     return rows

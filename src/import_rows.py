@@ -418,6 +418,7 @@ def _check_public(src):
 
 
 def _private(key, gid, env):
+    if env=="CODEX_ACCESS_TOKEN":raise InputError("Codex 企业凭据不能用于 Google Sheets")
     if not re.fullmatch("[A-Za-z_][A-Za-z_0-9]*", env):
         raise InputError("--google-token-env 需要环境变量名")
     token = os.environ.get(env, "")

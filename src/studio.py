@@ -26,7 +26,7 @@ import recovery
 
 
 STATIC=Path(__file__).resolve().parents[1]/"static"
-BUILD="2.8.0"
+BUILD="2.9.0"
 def installed_version():
     root=STATIC.parent/"src"
     return tuple((f.name,f.stat().st_mtime_ns) for f in sorted(root.glob("*.py")) if not f.name.startswith("test_"))
@@ -93,6 +93,9 @@ def arguments(body,token_env):
         if name=="resume_campaign" or (resume and name=="uncapped"):continue
         args.append("--"+name.replace("_","-"))
     for k,(lower,upper) in LIMITS.items():
+        if k=="budget_usd" and cli_config.is_plan():
+            if body.get(k) not in (None,"",0):raise ValueError("Codex 企业额度不使用美元预算。请设置 Token 目标和应用额度。")
+            continue
         if body.get("uncapped") and k in ("token_budget","budget_usd"):continue
         if resume and k not in RESUME_FIELDS:continue
         value=body.get(k)
@@ -225,6 +228,7 @@ class Studio:
         for job,c in sessions:
             folder=self.root/job
             safe={k:c[k] for k in PUBLIC if k in c}
+            if c.get("provider")==cli_config.PLAN:safe["provider"]=cli_config.PLAN
             safe.setdefault("loops",1)
             tail,inferred=recovery.campaign_tail(job,c,sessions)
             safe.update(stop="",unknown=0,pending=0,inflight=0,indexed=0,has_history=False,
@@ -265,6 +269,7 @@ class Studio:
                 met=row.get("won",-1)>=row.get("count",1) and row.get("collected",-1)>=row.get("total_seconds",0)
                 row["lifecycle"]=archived.lifecycle(row.get("stop",""),met,bool(row.get("unknown"))) if row["resumable"] else "archived"
         return dict(build=BUILD,last_index=self.last_index,campaign=self.campaign is not None,provider=profile["provider"],model=profile["model"],jobs=jobs,
+                    plan_account=cli_config.plan_account() if cli_config.is_plan() else "",
                     active=self.busy() or bool(current),monitor=bool(current or self.panel),
                     active_job=current["job"] if current else "",private_sheets=bool(self.token_env))
 
@@ -319,6 +324,7 @@ class Studio:
             cfg["topics"]=topics
             cfg["campaign"]=True
         if "uncapped" in body and bool(cfg.get("uncapped"))!=body["uncapped"]:
+            if cli_config.is_plan():raise ValueError("请核对 Token 目标和额度设置。")
             raise ValueError("请核对计费模式。设置上限时需同时填写 Token 与美元金额。")
         if "shared_budget" in body:
             if type(body["shared_budget"]) is not bool:raise ValueError("请确认预算范围")
@@ -431,7 +437,7 @@ class Studio:
                     usage=state["usage"]
                     tokens=cfg["token_budget"]-usage["tokens"]-usage["reserved_tokens"]
                     usd=round(cfg["budget_usd"]-usage["usd"]-usage["reserved_usd"],10)
-                    if tokens<=0 or usd<=0 or ("预算" in state.get("stop","") and
+                    if tokens<=0 or (cfg.get("provider")!=cli_config.PLAN and usd<=0) or ("预算" in state.get("stop","") and
                             ("Token" in state["stop"] or "美元" in state["stop"])):
                         group.budget_stop=True
                         break
@@ -594,7 +600,7 @@ class Studio:
                         args=(self.rfile,self.headers.get("X-Files","[]"),size)
                         if self.path=="/api/index":value=app.index(*args)
                         else:
-                            try:cli_config.api_key()
+                            try:cli_config.require_access()
                             except RuntimeError as exc:raise ValueError(str(exc)) from None
                             value=app.submit(self.headers.get("X-Draft",""),*args,http=True)
                     else:

@@ -152,9 +152,11 @@ def _overview(book, sheet, header, cfg, job, stamp, stats, usage):
         sheet.write_formula(f"E{idx}", f"=MAX(C{idx}-D{idx},0)", number, max((goal or 0)-actual, 0))
     sheet.write_string("B11", "累计整片时长", label)
     sheet.write_formula("D11", "=D10/3600", hours, stats["seconds"]/3600)
-    sheet.write_row("B13", ["模型用量", "已回执", "待核预留", "任务上限"], header)
+    plan = cfg.get("provider") == "codex-enterprise"
+    sheet.write_row("B13", ["模型用量", "已回执", "待核预留", "本地目标" if plan else "任务上限"], header)
     for i, (name, fmt, field) in enumerate((("Token", number, "token_budget"),
                                             ("估算费用（美元）", money, "budget_usd"))):
+        if plan and field=="budget_usd":continue
         sheet.write_string(13+i, 1, name, label)
         sheet.write_number(13+i, 2, usage[False][i], fmt)
         sheet.write_number(13+i, 3, usage[True][i], fmt)
@@ -163,6 +165,7 @@ def _overview(book, sheet, header, cfg, job, stamp, stats, usage):
         elif cfg.get(field) is not None:
             sheet.write_number(13+i, 4, cfg[field], fmt)
     note = "离线演示使用模拟视频和模拟用量。" if cfg.get("demo") else "最终费用以网关账单为准。"
+    if plan:note = "Codex 使用企业工作区额度，在途请求可能超出目标。"
     sheet.merge_range("B17:E17", "预留包含在途请求及回执未知的估计用量。"+note, text)
 
 

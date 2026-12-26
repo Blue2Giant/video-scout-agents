@@ -1,10 +1,10 @@
 """Bounded smolagents specialists. Untrusted search text never becomes executable."""
 import cli_config, branches, threading
-from collections import OrderedDict
 import json, random, time
 from email.utils import parsedate_to_datetime
 from typing import Literal
 from meter import StopBudget, current_loop, digest
+from codex_provider import CodexClient, CodexFailure
 from review import wire_input
 
 import httpx2 as httpx
@@ -55,6 +55,8 @@ def tool_schema(schema):
     return obj
 
 def connect():
+    if cli_config.is_plan():
+        return CodexClient(cli_config.plan_account(),cli_config.settings()["plan_id"])
     key = cli_config.api_key()
     return OpenAI(api_key=key, base_url=cli_config.settings()["gateway"], timeout=75, max_retries=0,
                   http_client=httpx.Client(follow_redirects=False, timeout=75))
@@ -66,9 +68,10 @@ class ModelPause(RuntimeError):
         self.code,self.unknown=code,unknown
 
 class _Fault(RuntimeError):
-    def __init__(self,code,reason,kind="permanent",delay=0):
+    def __init__(self,code,reason,kind="permanent",delay=0,*,pause=False):
         super().__init__(reason)
         self.code,self.kind,self.delay=code,kind,delay
+        self.pause=pause
 
 def _retry_after(exc):
     headers=getattr(getattr(exc,"response",None),"headers",{})
@@ -131,8 +134,19 @@ class ResponsesModel(Model):
             data.append(dict(role="user",content=[dict(type="input_image",image_url=img,detail="low")
                                                    for img in self.images]))
         try:
-            r=self.client.responses.create(model=self.model_id,input=data,store=False,tools=[tool],
-                       tool_choice="required",parallel_tool_calls=False,max_output_tokens=limit)
+            if isinstance(self.client,CodexClient):
+                r=self.client.infer(self.model_id,data,tool)
+            else:
+                r=self.client.responses.create(model=self.model_id,input=data,store=False,tools=[tool],
+                           tool_choice="required",parallel_tool_calls=False,max_output_tokens=limit)
+        except CodexFailure as error:
+            kind=error.kind
+            if _has_usage(error.usage):
+                self.meter.receipt(self.key,self.role,error.usage,None)
+            else:
+                if error.usage is not None:kind="unknown"
+                self.meter.failed(self.key,kind!="unknown",defer=self.role!="planner" and not error.pause)
+            raise _Fault(error.code,str(error),kind,_retry_after(error),pause=error.pause) from None
         except Exception as e:
             fault=_transport_fault(e)
             self.meter.failed(self.key,fault.kind!="unknown",defer=self.role!="planner")
@@ -224,13 +238,17 @@ class Team:
     def __init__(self, log):
         self.client,self.log=connect(),log
         self.local=threading.local()
-        self.slots=threading.BoundedSemaphore(3)
+        self.set_parallelism({})
         self.stop=None
         self.lock=threading.Lock()
         self.streak={}
         self.circuit=None
-        # Bounded to this execution. No images or cross-job judgments are stored.
-        self.visual_misses=OrderedDict()
+
+    def set_parallelism(self,cfg):
+        # Called before starting any workers. Metadata and image workers
+        # have separate executors and never starve each other for a model slot.
+        loops=cfg.get("loops",1)
+        self.slots=threading.BoundedSemaphore(cfg.get("review_workers",loops)+cfg.get("vision_workers",loops))
 
     @staticmethod
     def _pending(rows,action):
@@ -275,9 +293,7 @@ class Team:
             # near match here and never override an unresolved ledger entry.
             fingerprint=digest([self.meter.job,cli_config.settings()["model"],
                                 {k:v for k,v in payload.items() if k!="n"}])
-            with self.lock:
-                miss=self.visual_misses.get(fingerprint)
-                if miss:self.visual_misses.move_to_end(fingerprint)
+            miss=self.meter.visual_miss(fingerprint)
             if miss:
                 original,decision=miss
                 self.log("visual_reuse",**meta,n=payload["n"],original=original)
@@ -299,13 +315,12 @@ class Team:
                             factors=(answer.get("style_match"),answer.get("animated_scene"))
                             if not payload["spec"].get("animation") or (
                                     "no" in factors and set(factors)<={"yes","no"}):
-                                self.visual_misses[fingerprint]=(payload["n"],dict(answer,hits=[]))
-                                if len(self.visual_misses)>1024:self.visual_misses.popitem(last=False)
+                                self.meter.save_visual_miss(fingerprint,payload["n"],dict(answer,hits=[]))
                     return answer
             except _Fault as fault:
                 reason=where+" · "+str(fault)
                 invalid+=int(fault.kind=="invalid")
-                if name!="planner" and (fault.kind=="unknown" or fault.code=="filtered"):
+                if not fault.pause and name!="planner" and (fault.kind=="unknown" or fault.code=="filtered"):
                     action="unconfirmed" if fault.kind=="unknown" else "filtered"
                     return self._defer(action,payload,rows,meta,stage,fault.code,reason)
                 if fault.kind=="invalid" and invalid>=2 and name!="planner":
@@ -367,3 +382,5 @@ class Team:
             raise
         finally:
             model.images=()
+            # No decision depends on the last conversation of a worker.
+            agent.memory.reset()

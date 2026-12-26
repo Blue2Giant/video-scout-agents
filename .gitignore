@@ -13,6 +13,13 @@ keys/
 *[Pp]rofile.json
 .direnv/
 .config/
+.codex/
+[Aa]uth.json
+*access_token*
+*refresh_token*
+*id_token*
+*auth.local*
+config.toml
 .secrets/
 secrets/
 secrets.*

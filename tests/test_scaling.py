@@ -13,6 +13,7 @@ import pytest
 import capacity
 import scout
 import sources
+import studio
 import verify
 from memory import Memory
 from meter import Meter, StopBudget, current_loop
@@ -33,6 +34,61 @@ def offline(monkeypatch):
 def config(*extra):
     return scout.parse(["游泳", "--platform", "yt", "--vision", "metadata",
                         "--loops", "1", "--rounds", "1", "--channel", YT, *extra])
+
+
+def stage_limits(cfg):
+    return cfg["link_workers"], cfg["review_workers"], cfg["vision_workers"]
+
+
+@pytest.mark.parametrize("loops", [1, 3, 5, 8])
+def test_stage_limits_follow_loops_in_cli_and_ui(loops):
+    assert stage_limits(config("--loops", str(loops))) == (loops,)*3
+    body = dict(topic="冰球", scope="冰球视频", loops=loops, count=100, total_seconds=0,
+                min_seconds=0, max_seconds=0, max_per_author=0)
+    cfg = scout.parse(studio.arguments(body, None), form=True)
+    assert stage_limits(cfg) == (loops,)*3
+    assert stage_limits(scout.parse(["--ui"])) == (3, 3, 3)
+
+
+def test_stage_limits_independent_of_each_other_and_page_cap():
+    cfg = scout.parse(["花样滑冰", "--loops", "6", "--review-workers", "8", "--link-workers=1"])
+    assert stage_limits(cfg) == (1, 8, 6)
+    assert stage_limits(config("--loops", "8", "--vision-workers", "5")) == (8, 8, 5)
+    with pytest.raises(ValueError, match="预取页数"):
+        scout.parse(["冰球", "--prefetch-pages", "5"], form=True)
+
+
+@pytest.mark.parametrize("option", ["--link-workers", "--review-workers", "--vision-workers"])
+@pytest.mark.parametrize("value", ["0", "9"])
+def test_worker_bounds(option, value):
+    with pytest.raises(ValueError, match="1 到 8"):
+        scout.parse(["冰球", option, value], form=True)
+
+
+def test_resume_worker_limits_follow_original_loops_and_saved_overrides(tmp_path, monkeypatch):
+    monkeypatch.setattr(scout, "ROOT", tmp_path)
+    folder = tmp_path / "runs" / "20260102-123456-abcdef"
+    folder.mkdir(parents=True)
+    saved = config("--loops", "7", "--review-workers", "2", "--vision-workers", "4")
+    del saved["link_workers"]
+    scout.dump(folder / "config.json", saved)
+    resume = ["--resume", folder.name]
+    assert stage_limits(scout.parse(resume)) == (7, 2, 4)
+    ui = studio.arguments(dict(resume=folder.name), None)
+    assert stage_limits(scout.parse(ui, form=True)) == (7, 2, 4)
+    changed = scout.parse([*resume, "--link-workers=8", "--vision-workers", "1"])
+    assert changed["loops"] == 7 and stage_limits(changed) == (8, 2, 1)
+    assert json.loads((folder / "config.json").read_text()) == saved
+    with pytest.raises(ValueError, match="1 到 8"):
+        scout.parse([*resume, "--vision-workers", "0"], form=True)
+    with pytest.raises(ValueError, match="原筛选条件"):
+        scout.parse([*resume, "--loops", "3"], form=True)
+    del saved["review_workers"], saved["vision_workers"]
+    scout.dump(folder / "config.json", saved)
+    assert stage_limits(scout.parse(resume)) == (7, 7, 7)
+    del saved["loops"]
+    scout.dump(folder / "config.json", saved)
+    assert stage_limits(scout.parse(resume)) == (1, 1, 1)
 
 
 def candidate(i, estimate=60):

@@ -99,8 +99,10 @@ def check(folder):
     expected = {2:len(selected), 3:len(report["records"]), 4:len(report["channels"]),
                 5:len(report.get("plans", [])), 6:len(calls)}
     totals = {"D9":len(selected), "D10":sum(by_id[n]["seconds"] for n in selected)}
+    plan = report.get("provider") == "codex-enterprise"
     if usage:
-        totals.update(C31=usage["tokens"], E31=usage["usd"])
+        totals.update(C31=usage["tokens"])
+        if not plan:totals.update(E31=usage["usd"])
     with ZipFile(folder/"视频寻源.xlsx") as book:
         strings = shared_strings(book)
         sheets = ET.fromstring(book.read("xl/workbook.xml")).find(NS+"sheets")
@@ -126,7 +128,8 @@ def check(folder):
                     elif sheet == 6:
                         call = calls[i-2]
                         assert int(float(_read(cells["F"], strings))) == call["tokens"], (sheet, i)
-                        assert abs(float(_read(cells["J"], strings))-call["usd"]) < 1e-9, (sheet, i)
+                        if plan:assert _read(cells["J"], strings) == "Codex 企业额度", (sheet,i)
+                        else:assert abs(float(_read(cells["J"], strings))-call["usd"]) < 1e-9, (sheet, i)
                 elif i > 1 and sheet in expected and "A" in cells:
                     assert not _read(cells["A"], strings), (sheet,i,"多余记录")
             if sheet in expected:

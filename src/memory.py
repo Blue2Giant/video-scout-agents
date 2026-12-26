@@ -10,6 +10,12 @@ from sources import SOURCES
 KEYS=dict(zip(SOURCES,("zh","en","web")))
 PAGE_SIZE=20
 
+def batch_lane(key):
+    """A lane can own multiple batches. Old checkpoints use the lane number alone."""
+    if not isinstance(key,str) or not re.fullmatch(r"[1-8](?::[1-9][0-9]*)?",key):
+        raise RuntimeError("断点批次编号无效")
+    return int(key.split(":",1)[0])
+
 def norm(text):
     text=unicodedata.normalize("NFKC",str(text)).casefold()
     return " ".join(sorted(re.findall(r"[\w]+",text)))
@@ -208,7 +214,7 @@ class Memory:
                 raise RuntimeError("断点中存在无法识别的审核任务，已停止以保护原进度")
             for row in task["items"]:
                 claim=(row["origin_uid"],row["probe"])
-                if (claim in claims or row["n"] in numbers or str(row.get("loop",1))!=lane or
+                if (claim in claims or row["n"] in numbers or row.get("loop",1)!=batch_lane(lane) or
                     row["round"]!=st["turn"]):
                     raise RuntimeError("断点中的批次、编号或分支不一致，已停止以保护原进度")
                 claims.add(claim)
@@ -445,9 +451,10 @@ class Memory:
             if result.rowcount!=1:raise RuntimeError("候选已被其他任务占用")
 
     def release(self,row):
-        self.db.execute("""UPDATE pool SET state='pending',updated=? WHERE space=? AND uid=?
+        released=self.db.execute("""UPDATE pool SET state='pending',updated=? WHERE space=? AND uid=?
                            AND job=? AND state='reserved'""",
                         (time.time(),self.space,row["origin_uid"],self.job))
+        if released.rowcount!=1:raise RuntimeError("候选已释放或不属于本任务，停止重复写入")
 
     def take(self,n,owner=None,turn=None,exclude_turn=None):
         """Rank a bounded frontier across the *whole* queue, not the latest N pages."""
@@ -530,6 +537,10 @@ class Memory:
         return picked
 
     def mark(self,row):
+        if self.db.execute("""SELECT 1 FROM pool WHERE space=? AND uid=? AND probe=?
+                AND job=? AND state='reserved'""",
+                (self.space,row["origin_uid"],row["probe"],self.job)).fetchone() is None:
+            raise RuntimeError("候选的领取记录与任务不符，停止重复写入")
         won=int(row["status"]=="入选")
         self.db.execute("UPDATE probes SET checked=checked+1,won=won+?,secs=secs+? WHERE id=?",
                         (won,row.get("seconds",0) if won else 0,row["probe"]))

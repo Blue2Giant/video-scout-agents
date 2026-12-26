@@ -72,6 +72,44 @@ def test_busy_time_and_resumed_clock(tmp_path):
     assert not s["loops"][1]["searching"]
 
 
+def test_worker_measurements_are_public_separate_and_never_inferred(tmp_path):
+    from standalone import build
+    p=_small_panel(tmp_path)
+    _emit(p,0,"start")
+    job=dict(loop=1,phase="link",count=27,running=True)
+    workers=dict(link=dict(active=1,limit=3),review=dict(active=0,limit=2),visual=dict(active=4,limit=4))
+    raw=dict(workers,link=dict(workers["link"],secret="PRIVATE"),debug=dict(active=7,limit=9))
+    _emit(p,1,"queue",inflight=27,active_checks=27,jobs=[job],stage_workers=raw)
+    s=p.snapshot()
+    assert s["queue"]["stage_workers"]==workers and s["queue"]["active_checks"]==27
+    assert s["loops"][0]["stage"]=="link" and "PRIVATE" not in json.dumps(s)
+    _emit(p,2,"queue",inflight=27,active_checks=27,jobs=[job])
+    old=p.snapshot()
+    assert "stage_workers" not in old["queue"]
+    _emit(p,3,"queue",inflight=0,jobs=[],stage_workers={"link":raw["link"],"review":None,
+          "visual":dict(active=True,limit=4)})
+    assert p.snapshot()["queue"]["stage_workers"]=={"link":workers["link"]}
+    assert p.snapshot()["loops"][0]["stage"]=="idle"
+    _emit(p,4,"round_end")
+    assert p.snapshot()["queue"]["stage_workers"]["link"]==dict(active=0,limit=3)
+    _emit(p,5,"queue",inflight=27,jobs=[job],stage_workers=workers)
+    _emit(p,6,"interrupted",stop="已保存")
+    assert "stage_workers" not in p.snapshot()["queue"]
+    _emit(p,7,"resume")
+    assert "stage_workers" not in p.snapshot()["queue"]
+    demo=Panel(dict(p.cfg,demo=True),tmp_path)
+    _emit(demo,0,"start")
+    _emit(demo,1,"queue",inflight=27,jobs=[job],stage_workers=workers)
+    assert "stage_workers" not in demo.snapshot()["queue"]
+    # Replay must also filter an externally supplied snapshot.
+    s["queue"]["stage_workers"]=raw
+    page=build([s,old,dict(s,mode="demo")],tmp_path/"worker.html").read_text()
+    assert "PRIVATE" not in page
+    frames=json.loads(page.split('id="recording">')[1].split("</script>")[0])
+    assert frames[0]["queue"]["stage_workers"]==workers
+    assert all("stage_workers" not in frame["queue"] for frame in frames[1:])
+
+
 def test_live_poll_is_observational(monkeypatch,tmp_path):
     p=_small_panel(tmp_path)
     p.data["mode"]="live"

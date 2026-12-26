@@ -49,7 +49,9 @@ def test_only_byte_identical_definitive_misses_are_reused(offline):
     assert len(offline.requests)==1
     assert len(offline.team.meter.summary()["calls"])==1
     assert events[-1][0]=="visual_reuse" and events[-1][1]["original"]==1
-    assert "base64" not in str(offline.team.visual_misses)
+    cache=offline.team.meter.conn.execute("SELECT * FROM visual_misses").fetchall()
+    assert len(cache)==1 and "base64" not in str(cache)
+    assert not offline.team.local.members["auditor"].memory.steps
     see(offline,3,photo="AAAB")
     see(offline,4,spec=dict(offline.spec,scope="不同条件"))
     see(offline,5,columns=3)

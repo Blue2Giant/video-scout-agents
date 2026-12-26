@@ -50,6 +50,7 @@ a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:3px solid 
 .metrics>div+div{border-left:1px solid #cddee1}
 .metrics dd{font-size:clamp(19px,2.1vw,30px);letter-spacing:-.035em;line-height:1.3;margin:5px 0 4px}
 .metrics dd span{font-size:14px}
+#planUsage a{font-size:15px;letter-spacing:normal}
 #duration{font-size:clamp(26px,2.8vw,41px);line-height:1;color:#00665b}
 #percent{color:var(--teal)}
 .metrics small,.stats dt{font-size:12px}
@@ -120,7 +121,10 @@ footer{line-height:1.75;margin:14px 2px 28px}
         <div><dt>分项目标缺口</dt><dd id="gap"></dd><small id="target"></small></div>
         <div><dt>达标进度</dt><dd id="percent"></dd><small id="met"></small></div>
         <div><dt>已结算 Token</dt><dd id="spent"></dd><small id="reserved"></small></div>
-        <div><dt>已结算估算费用</dt><dd id="usd"></dd><small id="reservedUsd"></small></div>
+        <div id="planUsage" hidden><dt>Codex 企业额度</dt>
+          <dd><a href="https://developers.openai.com/codex/enterprise/access-tokens" target="_blank" rel="noopener noreferrer">企业权限说明 ↗</a></dd>
+          <small>企业工作区计量</small></div>
+        <div id="moneyUsage"><dt>已结算估算费用</dt><dd id="usd"></dd><small id="reservedUsd"></small></div>
       </dl>
       <div class="row band"><b id="budgetMode"></b><span id="availableBudget"></span></div>
       <progress id="overallBar" max="1" value="0" aria-label="按分类上限计算的总进度"></progress>
@@ -139,12 +143,12 @@ footer{line-height:1.75;margin:14px 2px 28px}
         <button class="push" id="follow" hidden>跟随当前任务</button>
       </div>
       <div class="scroll" id="laneScroll" role="region" aria-label="执行分支时长与用量" tabindex="0" hidden>
-        <table><thead><tr><th scope="col">执行单元</th><th scope="col">阶段</th><th scope="col">入选条数</th><th scope="col">入选时长</th><th scope="col">时长贡献</th><th scope="col">已结算 Token</th><th scope="col">Token 占比</th><th scope="col">预留 Token</th><th scope="col">估算费用</th></tr></thead>
+        <table><thead><tr><th scope="col">执行单元</th><th scope="col">阶段</th><th scope="col">入选条数</th><th scope="col">入选时长</th><th scope="col">时长贡献</th><th scope="col">已结算 Token</th><th scope="col">Token 占比</th><th scope="col">预留 Token</th><th scope="col" id="feeHeading">估算费用</th></tr></thead>
         <tbody id="laneRows"></tbody></table>
       </div>
       <p id="laneEmpty">等待分支明细…</p>
     </section>
-    <footer>时长为去重后正式入选的视频整片时长，按时、分、秒显示。金额按已结算的模型回执估算，以网关账单为准。全局 Planner 单独列账。分支占比按所选分类合计计算。<br>每秒自动刷新。关闭页面不会停止任务，横线表示暂无数据或不适用。</footer>
+    <footer>时长为去重后正式入选的视频整片时长，按时、分、秒显示。<span id="receiptHint">金额按已结算的模型回执估算，以网关账单为准。</span>全局 Planner 单独列账。分支占比按所选分类合计计算。<br>每秒自动刷新。关闭页面不会停止任务，横线表示暂无数据或不适用。</footer>
   </div>
 </main>
 <template id="category">
@@ -157,7 +161,7 @@ footer{line-height:1.75;margin:14px 2px 28px}
     </div>
     <dl class="stats">
       <div><dt>入选 / 核验（条）</dt><dd class="count"></dd></div><div><dt>已结算 Token</dt><dd class="spent"></dd></div>
-      <div><dt>估算费用</dt><dd class="cost"></dd></div><div><dt>预留 Token</dt><dd class="held"></dd></div>
+      <div class="costField"><dt>估算费用</dt><dd class="cost"></dd></div><div><dt>预留 Token</dt><dd class="held"></dd></div>
     </dl>
     <div class="note" hidden></div>
     <div class="retry" hidden></div>
@@ -233,14 +237,21 @@ function renderSummary(s,tasks){
   set('met',num(a.met)+' / '+tasks.length+' 个分类达标');
   set('spent',num(a.tokens));
   set('reserved','预留 '+num(a.reserved_tokens)+' Token');
-  set('usd',money(a.usd));
-  set('reservedUsd',valid(a.reserved_usd)?'预留 '+money(a.reserved_usd):'');
-  const limited=s.uncapped===false&&valid(s.token_budget)&&valid(s.budget_usd);
-  set('budgetMode',s.uncapped===true?'本地未设费用和 Token 上限':limited?
-    (s.shared_budget?'共用上限 ':'每类独立上限 ')+num(s.token_budget)+' Token · '+money(s.budget_usd):'');
-  const showBalance=limited&&s.shared_budget&&[a.tokens,a.usd,a.reserved_tokens,a.reserved_usd].every(valid);
+  const plan=s.provider==='codex-enterprise';
+  $('moneyUsage').hidden=$('feeHeading').hidden=plan;
+  $('planUsage').hidden=!plan;
+  set('receiptHint',plan?'在途请求可能超出本地 Token 目标。额度以企业工作区设置和账单为准。达限后暂停，不自动切回付费网关。':'金额按已结算的模型回执估算，以网关账单为准。');
+  set('usd',plan?'':money(a.usd));
+  set('reservedUsd',!plan&&valid(a.reserved_usd)?'预留 '+money(a.reserved_usd):'');
+  const limited=s.uncapped===false&&valid(s.token_budget)&&(plan||valid(s.budget_usd));
+  const suffix=v=>plan?'':' · '+money(v);
+  const label=plan?(s.shared_budget?'本地共用目标 ':'本地每类目标 '):(s.shared_budget?'共用上限 ':'每类独立上限 ');
+  set('budgetMode',s.uncapped===true?(plan?'本地未设 Token 目标':'本地未设费用和 Token 上限'):limited?
+    label+num(s.token_budget)+' Token'+suffix(s.budget_usd):'');
+  const showBalance=limited&&s.shared_budget&&[a.tokens,a.reserved_tokens].every(valid)&&
+    (plan||[a.usd,a.reserved_usd].every(valid));
   set('availableBudget',showBalance?'扣除预留后剩余 '+num(Math.max(0,s.token_budget-a.tokens-a.reserved_tokens))+
-    ' Token · '+money(Math.max(0,s.budget_usd-a.usd-a.reserved_usd)):'');
+    ' Token'+suffix(Math.max(0,s.budget_usd-a.usd-a.reserved_usd)):'');
   bar($('overallBar'),a.completion,'按分类上限计算的总进度');
   for(const k of ['work_rows','works','aliases','indexed'])set(k,num(s.baseline?.[k]));
   const start=stamp(s.started);
@@ -249,7 +260,7 @@ function renderSummary(s,tasks){
   set('statusNote',s.note||'');
 }
 let selected=null,latest=null,offline=false;
-function drawCards(tasks,current,chosen){
+function drawCards(tasks,current,chosen,plan){
   const container=$('categories');
   while(container.children.length>tasks.length)container.lastElementChild.remove();
   for(const [index,t] of tasks.entries()){
@@ -271,9 +282,10 @@ function drawCards(tasks,current,chosen){
     put(get('.time'),hms(t.seconds));put(get('.rate'),pct(g.done));bar(get('progress'),g.done,title);
     put(get('.target'),'目标 '+hms(t.target_seconds));put(get('.gap'),'还差 '+hms(g.short));
     put(get('.count'),num(t.count)+' / '+num(t.checked));
-    put(get('.spent'),num(t.tokens));put(get('.cost'),money(t.usd));put(get('.held'),num(t.reserved_tokens));
+    get('.costField').hidden=plan;
+    put(get('.spent'),num(t.tokens));put(get('.cost'),plan?'':money(t.usd));put(get('.held'),num(t.reserved_tokens));
     const ended=['partial','finished','stopped','interrupted'].includes(t.status);
-    const note=[t.note,ended&&t.reserved_tokens?'仍有请求待核，重发可能再次计费。':''].filter(Boolean).join(' ');
+    const note=[t.note,ended&&t.reserved_tokens?'仍有请求待核，重发可能再次'+(plan?'消耗企业额度。':'计费。'):''].filter(Boolean).join(' ');
     get('.note').hidden=!note;
     put(get('.note'),note);
     get('.retry').hidden=!(t.retries||t.last_retry);
@@ -306,7 +318,7 @@ function drawCards(tasks,current,chosen){
     }
   }
 }
-function drawLanes(t){
+function drawLanes(t,plan){
   const rows=$('laneRows'),lanes=Array.isArray(t.lanes)?t.lanes.filter(Boolean):[];
   const task=t.topic||'当前任务';
   set('laneTitle',task+' · 执行明细');
@@ -329,7 +341,11 @@ function drawLanes(t){
     }
     const tr=rows.children[index];
     tr.dataset.planner=String(global);
-    values.forEach((value,i)=>put(tr.children[i],value));
+    values.forEach((value,i)=>{
+      const cell=tr.children[i];
+      cell.hidden=plan&&i===values.length-1;
+      put(cell,cell.hidden?'':value);
+    });
   }
 }
 function renderTasks(s){
@@ -343,8 +359,9 @@ function renderTasks(s){
   put(pause,s.pausing||requested&&requested===s.launch?'正在暂停…':'暂停并保存');
   if(pause.hidden||requested&&requested!==s.launch){requested='';$('pauseNote').hidden=true}
   $('follow').hidden=selected===null;
-  drawCards(tasks,current,chosen);
-  if(tasks.length)drawLanes(tasks[chosen]);
+  const plan=s.provider==='codex-enterprise';
+  drawCards(tasks,current,chosen,plan);
+  if(tasks.length)drawLanes(tasks[chosen],plan);
 }
 $('follow').onclick=()=>{selected=null;renderTasks(latest)};
 function render(s){
@@ -356,7 +373,7 @@ function render(s){
   $('content').hidden=!s.tasks.length;
   $('loading').hidden=!!s.tasks.length;
   set('loading',s.note||'等待任务数据…');
-  set('model',[s.provider,s.model].filter(Boolean).join(' / '));
+  set('model',(s.provider==='codex-enterprise'?['Codex 企业额度',s.plan_account,s.model]:[s.provider,s.model]).filter(Boolean).join(' / '));
   set('platform',s.platform?'仅限 '+s.platform:'');
   set('title',s.title||'多分类寻源监控');
   badge($('connection'),s.status);

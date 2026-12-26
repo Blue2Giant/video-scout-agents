@@ -106,13 +106,18 @@ def readback(folder):
         lines.extend(["","## 导出后的独立复查","",f'从 Excel 重新读取 {page["count"]} 条链接，{page["passed"]} 条通过原页身份、标题和时长检查，允许时长误差 2 秒。'
             f'其中 {delta.count(0)} 条时长完全一致，{delta.count(1)} 条差 1 秒，{delta.count(2)} 条差 2 秒。[复查记录](./{path.name})'])
         break
-    lines.extend(['','## 模型用量' ,'','|环节|请求|输入|输出|合计 Token|Token 占比|估计费用（美元）|费用占比|','|---|---:|---:|---:|---:|---:|---:|---:|'])
+    plan=data.get("provider")=="codex-enterprise"
+    lines.extend(['','## 模型用量' ,'','|环节|请求|输入|输出|合计 Token|Token 占比|'+('' if plan else '估计费用（美元）|费用占比|'),
+                  '|---|'+'---:|'*(5 if plan else 7)])
     for role,name in [("planner","规划"),("reviewer","初审"),("auditor","画面复审"),("arbitrator","重复仲裁")]:
         x=byrole[role]
         frac=x["tokens"]/(data["usage"]["tokens"] or 1)
         share=x["usd"]/(data["usage"]["usd"] or 1)
-        lines.append(f'|{name}|{x["requests"]}|{x["input"]:,}|{x["output"]:,}|{x["tokens"]:,}|{frac:.1%}|{x["usd"]:.8f}|{share:.1%}|')
-    lines.extend(['',f'合计 {data["usage"]["tokens"]:,} Token，估计费用 {data["usage"]["usd"]:.8f} 美元，包含 {data["usage"]["reserved"]} 次待核预留。实际计费以网关账单为准。','',
+        lines.append(f'|{name}|{x["requests"]}|{x["input"]:,}|{x["output"]:,}|{x["tokens"]:,}|{frac:.1%}|'
+                     +('' if plan else f'{x["usd"]:.8f}|{share:.1%}|'))
+    note=('使用 Codex 企业额度。[企业权限说明](https://developers.openai.com/codex/enterprise/access-tokens)' if plan else
+          f'估计费用 {data["usage"]["usd"]:.8f} 美元。实际计费以网关账单为准。')
+    lines.extend(['',f'合计 {data["usage"]["tokens"]:,} Token，包含 {data["usage"]["reserved"]} 次待核预留。'+note,'',
                   '核对依据为本次运行日志、SQLite 记录和最终报告。若有独立网页复查，见同目录的复查文件。'])
     return "\n".join(lines)+"\n"
 

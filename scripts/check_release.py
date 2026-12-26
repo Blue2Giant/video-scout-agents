@@ -10,19 +10,21 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PRIVATE_DIRS = {
-    ".git", ".config", ".ssh", ".aws", ".runtime", "runs", "demos", "venv", ".venv",
+    ".git", ".config", ".codex", ".ssh", ".aws", ".runtime", "runs", "demos", "venv", ".venv",
     "outputs", "uploads", "data", "exports", "private", "credentials", "secrets",
     "node_modules", "__pycache__",
 }
 PRIVATE_NAME = re.compile(
     r"compass|\.env|api[-_]?key|profile.*\.json|credentials?|secrets?|"
     r"^\.(?:runtime|scout|video-scout)|^id_(rsa|ed25519)|"
-    r"^(config|report|checkpoint)\.json$|"
+    r"^(config|auth|report|checkpoint)\.json$|^config\.toml$|auth\.local|(?:access|refresh|id)[_-]token|"
     r"\.(?:key|pem|pfx|p12|token|sqlite.*|db(?:-.*)?|csv|tsv|xlsx?|xlsm|jsonl|log|onnx|zip|tgz)$", re.I)
 CREDENTIALS = [
     re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
     re.compile(rb"\b(?:sk[-_]|gh[pousr]_|github_pat_|xox[baprs]-)[A-Za-z0-9_-]{20,}"),
     re.compile(rb"(?i)\bbearer\s+[a-z0-9._+/=-]{16,}"),
+    re.compile(rb"(?i)\b(?:access|refresh|id)[_-]?token[\"']?\s*[:=]\s*[\"']?[a-z0-9_./+=-]{16,}"),
+    re.compile(rb"\beyJ[\w-]{12,}\.[\w-]{12,}\.[\w-]{12,}"),
     re.compile(rb"""(?i)(?:[\w-]*(?:api[_-]?key|access[_-]?token|client[_-]?secret)|["']key)["']?\s*[:=]\s*["']?[a-z0-9_./+-]{20,}"""),
     re.compile(rb"https?://[^\s/@]+:[^\s/@]+@[^\s/]+"),
 ]
@@ -39,6 +41,10 @@ def inspect(name, data):
         return "unapproved JSON file"
     if any(rule.search(data) for rule in CREDENTIALS):
         return "possible credential"
+    if path.suffix.lower() not in {".png",".gif"} and re.search(
+            rb"""(?:^|[\s"'=(])(?:/(?:Users|home)/[a-zA-Z0-9_.-]+/|[a-zA-Z]:\\+Users\\+[^\\\r\n]+\\+)""",
+            data, re.M):
+        return "personal home path"
     if b"\x00" in data and path.suffix.lower() not in {".png",".gif"}:
         return "unexpected binary"
     return None

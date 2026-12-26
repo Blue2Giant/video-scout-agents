@@ -23,6 +23,8 @@ def app(tmp_path,monkeypatch):
 
 
 def test_cli_no_args_and_ui_share_startup(monkeypatch, tmp_path):
+    import codex_provider
+    monkeypatch.setattr(codex_provider,"credential_id",lambda label:"a"*64)
     calls=[]
     monkeypatch.setenv("SCOUT_CONFIG",str(tmp_path/"unused"))
     monkeypatch.setattr(cli_config,"_active",cli_config._DEFAULT)

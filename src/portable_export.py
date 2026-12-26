@@ -77,6 +77,7 @@ def _text(value):
 
 def _populate(wb, report):
     cfg = report["config"]
+    plan = report.get("provider") == "codex-enterprise"
     records, channels = report["records"], report["channels"]
     by_id = {r["n"]: r for r in records}
     selected = [by_id[n] for n in report["selected"]]
@@ -169,11 +170,13 @@ def _populate(wb, report):
          [12,70,18,19,16,16,20,16,16],
          ([x["round"], x.get("focus"), x.get("backlog"), x.get("context_chars"), x.get("checked"),
            *((x.get("progress") or {}).get(k) for k in ("count", "seconds", "missing", "short_seconds"))] for x in plans))
-    rows(u, "轮次|环节|状态|输入 Token|输出 Token|合计 Token|缓存命中|缓存写入|图片数|估算费用 (USD)|Loop",
+    cost_title = "用量来源" if plan else "估算费用 (USD)"
+    rows(u, f"轮次|环节|状态|输入 Token|输出 Token|合计 Token|缓存命中|缓存写入|图片数|{cost_title}|Loop",
          [12,20,19,19,19,20,18,18,14,24,11],
          ([x["round"], ROLES[x["role"]], STATUS[x["status"]], x["input"], x["output"],
            Formula(f"=D{i}+E{i}", x["input"]+x["output"], number=INTEGER), x["cached"],
-           x["write"], x["images"], x["usd"], x.get("loop")] for i, x in enumerate(calls, 2)), {9: CURRENCY})
+           x["write"], x["images"], "Codex 企业额度" if plan else x["usd"], x.get("loop")]
+          for i, x in enumerate(calls, 2)), {} if plan else {9: CURRENCY})
 
     s.hide_gridlines(2)
     s.set_default_row(23)
@@ -225,9 +228,10 @@ def _populate(wb, report):
     for i, msg in enumerate(notes, 19):
         s.merge_range(f"B{i}:F{i}", msg, fmt())
     s.merge_range("B25:F25", "模型消耗与预算", fmt("band"))
-    s.write_row("B26", ["环节", "Token", "用量占比", "费用 (USD)", "费用占比"], fmt("head"))
+    s.write_row("B26", ["环节", "Token", "用量占比"] + ([] if plan else ["费用 (USD)", "费用占比"]), fmt("head"))
     last = max(2, len(calls) + 1)
     columns = (("C","D","F","tokens",INTEGER,"token_budget"), ("E","F","J","usd",CURRENCY,"budget_usd"))
+    if plan:columns = columns[:1]
     totals = dict(tokens=0, usd=0.)
     by_role = {role: totals.copy() for role in ROLES}
     for x in calls:
@@ -246,13 +250,15 @@ def _populate(wb, report):
     for target, share, col, key, unit, budget in columns:
         s.write_formula(f"{target}31", f"=SUM({target}27:{target}30)", fmt("band", number=unit), totals[key])
         s.write_blank(f"{share}31", None, fmt("band"))
-    s.write("B32", "任务上限", fmt())
+    s.write("B32", "本地 Token 目标" if plan else "任务上限", fmt())
     for target, share, col, key, unit, budget in columns:
         s.write(f"{target}32", "本地不限" if cfg.get("uncapped") else cfg.get(budget), fmt(number=unit))
     rates = usage.get("rates", {})
     pricing = "、".join(f"{label} {rates[k]:g}" for k, label in
                        (("input","输入"),("cached","命中"),("write","写入"),("output","输出")) if k in rates)
-    s.merge_range("B34:F34", "每百万 Token 单价（美元）  " + (pricing or "见任务配置") + "。最终费用以网关账单为准。", fmt())
+    note = ("Codex 使用企业工作区额度。在途请求可能超过本地目标，实际用量以企业账单为准。" if plan else
+            "每百万 Token 单价（美元）  " + (pricing or "见任务配置") + "。最终费用以网关账单为准。")
+    s.merge_range("B34:F34", note, fmt())
     s.merge_range("B35:F35", "新增率按首次发现量除以有效候选计算。有效产出率按入选量除以有效候选计算。", fmt())
     s.merge_range("B36:F36", "核验量包括该轮复用的历史库存。渠道记录仅展示本次实际发出的查询。", fmt())
 

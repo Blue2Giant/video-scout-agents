@@ -107,10 +107,10 @@ code{font-size:12px}
 <span class="line"><em id="stock"></em><em>低 40　高 80</em></span></button>
 <button class="node ai" style="grid-area:f" id="f"><strong><span class="seq">06</span>原页与元信息初审</strong>
 <span class="desc">确认视频 ID、可访问性、标题及时长<br>先做本地筛选，再批量判断主题</span>
-<span class="foot">默认 2 批并行，每批最多 12 条</span></button>
+<span class="foot">链接核验 4 路 · 元信息初审 4 路</span></button>
 <button class="node ai" style="grid-area:g" id="g"><strong><span class="seq">07</span>独立画面复审</strong>
 <span class="desc">公开时间轴抽样 3–6 帧<br>先查 pHash、CLIP、FAISS，再判画面</span>
-<span class="foot">默认 2 路 · 存疑近邻交给仲裁</span></button>
+<span class="foot">画面复审 4 路 · 仲裁共用复审槽位</span></button>
 <button class="node" style="grid-area:h" id="h"><strong><span class="seq">08</span>逐条提交与记账</strong>
 <span class="desc">复查最新 ID、相似索引及作者上限<br>SQLite 保存断点，再更新 FAISS</span>
 <span class="foot">仅已入选视频累加整片时长</span></button>
@@ -118,7 +118,7 @@ code{font-size:12px}
 <span class="desc">缺口仍大 → 续页、换词或扩子类<br>达标、预算不足或早停 → 导出</span>
 <span class="foot" id="finish">XLSX 六张表 · 验收报告 · 运行回放</span></button>
 </section>
-<div class="ledger"><strong>全局模型账本　最多 3 个并发请求</strong><span>规划 ／ 初审 ／ 画面复审 ／ 重复仲裁</span><span id="billing"></span></div>
+<div class="ledger"><strong>共享账本 · 本例最多 8 个并发审核请求</strong><span>企业通道统计 Token · API 网关另估费用</span><span id="billing"></span></div>
 <div class="help">
 <p><b>演示口径　</b>上图模拟游泳检索，库存数用于展示调度规则。点击节点可暂停查看。虚线返回 Planner，实际运行时库存充足可跳过重新规划。</p>
 <p><b>启动方式　</b><code id="example"></code><br><span id="tip"></span></p>
@@ -134,9 +134,9 @@ const data=[
 ["def","de ef","边搜边审","搜索与初审重叠。高新增页允许续页，低新增页尝试备用词，失败页停止预取。",32,"按批预留初审用量"],
 ["defg","ef fg","高水位暂停派单","候选达到示例上限 80 条，暂停新检索。已发出的请求继续结算，初审和复审继续消化库存。",80,"并发预留不足时，等在途回执"],
 ["efgh","ef fg gh","独立核验画面","初审只读文字。复审只看需求和公开预览图，多数样本命中才能入选。证据不足单列，单项异常写入日志，继续处理其余候选。",57,"按回执结算图像输入和输出"],
-["defgh","de ef fg gh","低水位补搜","库存降到 40 条，有缺口、剩余名额和可用查询时恢复派单。预估时长不抵扣目标。",40,"各 Loop 共用 Token 与美元上限"],
+["defgh","de ef fg gh","低水位补搜","库存降到 40 条，有缺口、剩余名额和可用查询时恢复派单。预估时长不抵扣目标。",40,"各 Loop 共享任务预算"],
 ["ghi","gh hi","提交前再查一次","多个分支同时找到相似视频时，提交者复核最新索引。仅通过的一条计入目标。",26,"先结算已返回请求，再更新进度"],
-["ibc","ib bc","增量不足，切换子类","复用高产查询，低产方向从泛游泳切换到蛙泳、蝶泳等。扩词仍无入选且无库存可提前停止。",18,"按轮回看新增率、入选率和费用"],
+["ibc","ib bc","增量不足，切换子类","复用高产查询，低产方向从泛游泳切换到蛙泳、蝶泳等。扩词仍无入选且无库存可提前停止。",18,"按轮回看新增率、入选率和用量"],
 ["i","hi","保留结果与缺口","达到目标或触发停止条件后，导出入选链接、时长、近似命中点和用量。下一次可从断点继续。",12,"已结算与待核预留分别列示"]
 ];
 const route=['a','b','c','d','e','f','g','h','i'];

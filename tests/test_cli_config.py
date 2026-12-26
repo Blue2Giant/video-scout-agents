@@ -1,4 +1,5 @@
 """Offline profile isolation, pricing validation and credential handling."""
+import argparse
 from io import StringIO
 import json
 from pathlib import Path
@@ -8,10 +9,13 @@ import sys
 import pytest
 
 import cli_config as config
+import codex_provider
 
 LOCAL = "http://127.0.0.1:5000/v1"
 SECOND = "http://127.0.0.1:5001/v1"
 OPTS = ["--gateway", LOCAL + "/", "--model", "fixture-v1", "--rates", "2,1,0,4"]
+SECURE = "https://127.0.0.1:7443/v1"
+COMPASS = ["--provider", "compass", "--gateway", SECURE, *OPTS[2:]]
 
 
 @pytest.fixture(autouse=True)
@@ -19,6 +23,7 @@ def private_profile(tmp_path, monkeypatch):
     path = tmp_path / "private" / "profile.json"
     monkeypatch.setenv("SCOUT_CONFIG", str(path))
     monkeypatch.setattr(config, "_active", config._DEFAULT)
+    monkeypatch.setattr(codex_provider, "credential_id", lambda label: "a"*64)
     return path
 
 
@@ -40,10 +45,11 @@ def test_public_profile_does_not_open_unrelated_files(monkeypatch, tmp_path):
     monkeypatch.setenv("OPENAI_API_KEY", "unrelated-environment-value")
     assert config.main(["游泳", "--loops", "4"]) == ["游泳", "--loops", "4"]
     public = config.settings()
-    assert public == dict(provider="custom", model="unconfigured", gateway="", rates=config.PRICES)
+    assert public == dict(provider=config.PLAN, model=config.PLAN_MODEL, gateway="codex-app-server-stdio",
+                          rates=dict.fromkeys(config.PRICES, 0.0), plan_id="a"*64)
     public["rates"]["input"] = -1
-    assert config.settings()["rates"]["input"] > 0
-    with pytest.raises(RuntimeError, match="video-scout configure"):
+    assert config.settings()["rates"]["input"] == 0
+    with pytest.raises(RuntimeError, match="Codex"):
         config.api_key()
     config.main(OPTS)
     with pytest.raises(RuntimeError, match="video-scout configure"):
@@ -51,10 +57,194 @@ def test_public_profile_does_not_open_unrelated_files(monkeypatch, tmp_path):
     assert not expected.exists()
 
 
-def test_show_labels_offline_samples(private_profile, capsys):
+def test_show_default_without_auth(private_profile, capsys, monkeypatch):
+    monkeypatch.setattr(codex_provider, "credential_id", lambda _: pytest.fail("unexpected authentication"))
     configure("--show")
-    assert "示例" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert config.PLAN in out and config.PLAN_MODEL in out and "未验证" in out
     assert not private_profile.exists()
+
+
+@pytest.mark.parametrize("args", [[], ["ui", "--no-open"], ["冰球", "--count", "100"]])
+def test_real_default_and_model_override(args, private_profile, monkeypatch):
+    labels = []
+    def identify(label):
+        labels.append(label)
+        return "c"*64
+    monkeypatch.setattr(codex_provider, "credential_id", identify)
+    assert config.main(args) == args
+    assert config.is_plan() and config.settings()["model"] == config.PLAN_MODEL
+    assert config.main([*args, "--model", "fixture-codex"]) == args
+    assert config.is_plan() and config.settings()["model"] == "fixture-codex"
+    assert labels == ["default", "default"] and not private_profile.exists()
+
+
+def test_missing_default_access_never_switches_to_gateway(monkeypatch, private_profile):
+    def denied(_):
+        raise RuntimeError("Codex unavailable")
+    monkeypatch.setattr(codex_provider, "credential_id", denied)
+    with pytest.raises(SystemExit) as error:
+        config.main(["冰球"])
+    assert error.value.code == 2 and not private_profile.exists()
+
+
+def test_compass_one_shot_and_persisted_switch(private_profile, monkeypatch):
+    monkeypatch.setenv("FIXTURE_COMPASS", "test-value")
+    configure(*OPTS, "--provider", "compass", "--api-key-env", "FIXTURE_COMPASS")
+    gateway = private_profile.read_bytes()
+    configure("--provider", config.PLAN, "--plan-account", "work", "--model", "fixture-codex")
+    saved = private_profile.read_bytes()
+    assert config.main(["冰球", "--provider", "compass"]) == ["冰球"]
+    assert config.settings()["gateway"] == LOCAL and config.api_key() == "test-value"
+    assert private_profile.read_bytes() == saved
+    for args in ([], ["--provider", config.PLAN]):
+        config.main(args)
+        assert config.plan_account() == "work" and config.settings()["model"] == "fixture-codex"
+    config.main(["--provider", "compass", "--gateway", SECOND, "--rates", "1,1,1,2"])
+    with pytest.raises(RuntimeError):
+        config.api_key()
+    configure("--provider", "compass")
+    assert private_profile.read_bytes() == gateway
+    config.main([])
+    assert config.settings()["provider"] == "compass" and config.api_key() == "test-value"
+
+
+def test_compass_does_not_relabel_unrelated_gateway(private_profile, monkeypatch):
+    def refuse():
+        before = private_profile.read_bytes() if private_profile.exists() else None
+        for prefix in ([], ["configure"]):
+            with pytest.raises(SystemExit) as error:
+                config.main([*prefix, "--provider", "compass"])
+            assert error.value.code == 2
+        assert (private_profile.read_bytes() if private_profile.exists() else None) == before
+    refuse()
+    monkeypatch.setenv("FIXTURE_OTHER", "private-fixture")
+    configure(*OPTS, "--api-key-env", "FIXTURE_OTHER")
+    refuse()
+    configure("--provider", config.PLAN)
+    refuse()
+    config.main(["--provider", "compass", *OPTS])
+    with pytest.raises(RuntimeError):
+        config.api_key()
+    config.main([])
+    assert config.is_plan()
+
+
+def test_external_compass_reference_is_lazy_and_private(tmp_path, monkeypatch, private_profile, capsys):
+    monkeypatch.chdir(tmp_path)
+    external = tmp_path / "fixture-private.env"
+    filename = ["--compass-env-file", external.name]
+    assert config.main([*COMPASS, *filename, "冰球"]) == ["冰球"]
+    configure(*COMPASS, *filename)
+    initial = private_profile.read_bytes()
+    saved = json.loads(initial)
+    assert saved["compass_env_file"] == str(external)
+    assert not {"key", "api_key_env"} & saved.keys()
+    assert "compass_env_file" not in config.settings()
+    configure("--show")
+    with pytest.raises(ValueError, match="读取") as error:
+        config.api_key()
+    assert external.name not in str(error.value)
+    configure("--provider", config.PLAN)
+    saved_plan = private_profile.read_bytes()
+    assert json.loads(saved_plan)["saved_gateway"] == saved
+    configure("--show")
+    config.main([])
+    with pytest.raises(RuntimeError, match="Codex"):
+        config.api_key()
+    monkeypatch.setenv("OPENAI_API_KEY", "ignored-env")
+    monkeypatch.setenv("FIXTURE_VAR", "not-for-export")
+    external.write_text(f'COMPASS_BASE_URL="{SECURE}/"\nexport OPENAI_API_KEY=fixture-alpha\n')
+    assert config.main(["--provider", "compass", "ui"]) == ["ui"]
+    assert config.api_key() == "fixture-alpha"
+    assert private_profile.read_bytes() == saved_plan
+    assert external.name not in str(config.settings())
+    external.write_text(f"COMPASS_BASE_URL={SECURE}\n" + "OPENAI_API_KEY=${FIXTURE_VAR}\n")
+    assert config.api_key() == "${FIXTURE_VAR}"
+    configure("--provider", "compass")
+    assert private_profile.read_bytes() == initial
+    assert config.api_key() == "${FIXTURE_VAR}"
+    out = capsys.readouterr()
+    assert external.name not in out.out + out.err
+    assert "fixture-alpha" not in out.out + out.err + private_profile.read_text()
+
+
+def test_external_compass_binding(tmp_path, monkeypatch):
+    external = tmp_path / "source.env"
+    external.write_text(f"COMPASS_BASE_URL={SECURE}\nOPENAI_API_KEY=test-value\n")
+    configure(*COMPASS, "--compass-env-file", str(external))
+    assert config.api_key() == "test-value"
+    monkeypatch.setattr(config, "_compass_key", lambda *_: pytest.fail("unexpected credential read"))
+    for override in (["--provider", "other"],
+                     ["--provider", "compass", "--gateway", SECURE+"/other", "--rates", "1,0,0,2"]):
+        config.main(override)
+        with pytest.raises(RuntimeError):
+            config.api_key()
+    monkeypatch.setenv("OTHER_KEY", "replacement")
+    config.main(["--api-key-env", "OTHER_KEY"])
+    assert config.api_key() == "replacement"
+    config.main(["--provider", config.PLAN])
+    assert config.is_plan()
+
+
+def test_external_compass_configuration_validation(tmp_path, private_profile, capsys):
+    path = tmp_path / "source.env"
+    filename = ["--compass-env-file", str(path)]
+    for args in (OPTS, [*OPTS, "--provider", "compass"], ["--provider", config.PLAN],
+                 [*COMPASS, "--api-key-env", "OTHER_KEY"], [*COMPASS, "--api-key-stdin"]):
+        with pytest.raises(SystemExit) as error:
+            config.main(["configure", *args, *filename])
+        assert error.value.code == 2 and not private_profile.exists()
+    parser = argparse.ArgumentParser()
+    config.add_arguments(parser)
+    with pytest.raises(SystemExit):
+        parser.parse_args(filename)
+    configure(*COMPASS, *filename)
+    profile = json.loads(private_profile.read_text())
+    for changes in (dict(compass_env_file="relative"), dict(provider="custom"),
+                    dict(api_key_env="OTHER_KEY"), dict(key="mixed-source")):
+        private_profile.write_text(json.dumps(dict(profile, **changes)))
+        with pytest.raises(SystemExit) as error:
+            config.main([])
+        assert error.value.code == 2
+    out = capsys.readouterr()
+    assert path.name not in out.out + out.err
+
+
+@pytest.mark.parametrize("reason", [
+    "mismatched", "absent", "bad_key", "missing_key", "group_write", "world_write",
+    "oversize", "symlink", "wrong_owner", "directory", "invalid_utf8",
+])
+def test_external_compass_rejects_unsafe_sources(reason, tmp_path, monkeypatch):
+    external = tmp_path / "rejected.env"
+    monkeypatch.setenv("OPENAI_API_KEY", "no-fallback")
+    monkeypatch.setenv("COMPASS_BASE_URL", SECURE)
+    config.main([*COMPASS, "--compass-env-file", str(external)])
+    root = SECURE + "/other" if reason == "mismatched" else SECURE
+    key = "bad key" if reason == "bad_key" else "private-value"
+    text = "" if reason == "absent" else f"COMPASS_BASE_URL={root}\n"
+    if reason != "missing_key":
+        text += f"OPENAI_API_KEY={key}\n"
+    external.write_text(text)
+    if reason == "group_write":
+        external.chmod(0o620)
+    elif reason == "world_write":
+        external.chmod(0o602)
+    elif reason == "oversize":
+        external.write_text(text + "#" * config._ENV_LIMIT)
+    elif reason == "symlink":
+        external.symlink_to(external.rename(tmp_path / "target"))
+    elif reason == "wrong_owner":
+        monkeypatch.setattr(config.os, "getuid", lambda: -1)
+    elif reason == "directory":
+        external.unlink()
+        external.mkdir()
+    elif reason == "invalid_utf8":
+        external.write_bytes(text.encode() + b"\xff")
+    with pytest.raises(ValueError) as error:
+        config.api_key()
+    for private in (external.name, key, "no-fallback"):
+        assert private not in str(error.value)
 
 
 def test_gateway_isolation_and_no_keys_in_public_output(monkeypatch, capsys, private_profile):
@@ -181,6 +371,7 @@ def test_offline_modes_do_not_open_profiles_or_read_stdin(monkeypatch):
     def blocked():
         pytest.fail("离线命令尝试读取模型配置")
     monkeypatch.setattr(config, "_load", blocked)
+    monkeypatch.setattr(codex_provider, "credential_id", lambda _: pytest.fail("unexpected authentication"))
     for args in (["--help"], ["--demo", "--loops", "3"], ["--replay", "id"],
                  ["--index-only"], ["--plan-only"], ["--list-sessions"], ["--flow"]):
         assert config.main([*args, "--api-key-stdin"]) == args

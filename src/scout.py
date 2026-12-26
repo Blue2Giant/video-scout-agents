@@ -6,7 +6,7 @@ from coordinator import Coordinator
 from collections import Counter
 from pathlib import Path
 import math,fcntl
-from memory import Memory,encode
+from memory import Memory,encode,batch_lane
 from meter import Meter,StopBudget,current_loop,attributable
 from fingerprints import VisualIndex,title_matches
 from review import visual
@@ -91,7 +91,10 @@ def loop(cfg,folder,mem,billing,team_factory,fetch,verify,sampler,observer,input
                     f.write(encode(record)+"\n")
             if observer:observer(item)
             if event in ("stage","tool","reserve","index","detail_checks","queue","projection"):return
-            extra=f'{data["total_tokens"]} tokens  ${data["total_usd"]:.6f}' if "total_tokens" in data else data.get("reason") or data.get("stop") or data.get("progress","")
+            extra=data.get("reason") or data.get("stop") or data.get("progress","")
+            if "total_tokens" in data:
+                extra=f'{data["total_tokens"]} tokens'
+                if cfg.get("provider")!=cli_config.PLAN:extra+=f'  ${data["total_usd"]:.6f}'
             print(item["at"][11:19],event,extra,flush=True)
 
     if cfg.get("resume"):
@@ -182,7 +185,9 @@ def loop(cfg,folder,mem,billing,team_factory,fetch,verify,sampler,observer,input
         if stop and stop.is_set():raise StopBudget("已按要求停止，保留断点")
         team=team_factory(log)
         team.meter=meter
-        if isinstance(team,Team):team.stop=stop
+        if isinstance(team,Team):
+            team.stop=stop
+            team.set_parallelism(cfg)
         reason=Coordinator(cfg,st,mem,team,VisualIndex(mem),log,progress,checkpoint,
                            fetch,verify,sampler,visual,stop=stop,
                            on_accept=outputs.accepted if outputs else None).run()
@@ -214,8 +219,10 @@ def loop(cfg,folder,mem,billing,team_factory,fetch,verify,sampler,observer,input
     if error and after_pause:
         try:after_pause()
         except Exception as exc:print("阶段结果导出失败，原始断点仍保留",type(exc).__name__,flush=True)
+    saved_items=Counter()
+    for key,work in st.get("jobs",{}).items():saved_items[str(batch_lane(key))]+=len(work["items"])
     log("finished" if not error else "interrupted",round=st["turn"],stop=reason,progress=progress(),usage=meter.snapshot(),checked=len(records),pending=mem.pending(),
-        saved_items={lane:len(work["items"]) for lane,work in st.get("jobs",{}).items()},
+        saved_items=dict(saved_items),
         supply=result["supply"],diversity=result["diversity"])
     if error:
         if not cfg.get("demo"):
@@ -228,9 +235,22 @@ class FormParser(argparse.ArgumentParser):
         raise ValueError(message)
 
 
+STAGE_WORKERS=("link_workers","review_workers","vision_workers")
+
+
+def stage_workers(cfg,parser):
+    """Derive unselected stage limits from this job's saved or requested loop count."""
+    loops=cfg.setdefault("loops",1)
+    if type(loops) is not int or not 1<=loops<=8:parser.error("Loop 范围是 1 到 8")
+    for name in STAGE_WORKERS:
+        if cfg.get(name) is None:cfg[name]=loops
+        if type(cfg[name]) is not int or not 1<=cfg[name]<=8:
+            parser.error("链接核验、元信息初审和画面复审的并发数应为 1 到 8")
+
+
 def parse(argv=None, *, form=False):
     parser=FormParser if form else argparse.ArgumentParser
-    p=parser(prog="video-scout",allow_abbrev=False,description="定向视频寻源（只读） · video-scout configure 设置默认网关")
+    p=parser(prog="video-scout",allow_abbrev=False,description="定向视频寻源 · video-scout configure 设置网关，--provider codex-enterprise 使用企业 Codex")
     cli_config.add_arguments(p)
     p.add_argument("--ui",action="store_true",help="打开自然语言寻源窗口。直接运行 video-scout 也可以")
     p.add_argument("--existing",metavar="FILE_OR_SHEET",action="append",default=[],help="启动前排除已有 CSV、XLSX 或 Google Sheet 中的视频，可重复")
@@ -251,8 +271,9 @@ def parse(argv=None, *, form=False):
     p.add_argument("--max-per-author",type=int,default=0,help="每个站点每位作者的入选上限，0 表示不限")
     p.add_argument("--queue-high",type=int,help="候选库存高水位，达到后暂停派发新检索")
     p.add_argument("--prefetch-pages",type=int,help="每轮每个分支在每个检索渠道最多发出的页数，1 到 4")
-    p.add_argument("--review-workers",type=int,default=2,help="并行初审批次，1 到 4")
-    p.add_argument("--vision-workers",type=int,default=2,help="并行视觉任务，1 到 4。模型总并发另有限制")
+    p.add_argument("--link-workers",type=int,help="并行链接核验数，1 到 8，默认与 Loop 数相同")
+    p.add_argument("--review-workers",type=int,help="并行元信息初审批次，1 到 8，默认与 Loop 数相同")
+    p.add_argument("--vision-workers",type=int,help="并行画面复审数，1 到 8，默认与 Loop 数相同")
     p.add_argument("--loops",type=int,default=3,help="并发检索分支 1 到 8，默认 3")
     p.add_argument("--patience",type=int,default=2,help="换词后连续无入选且无库存的早停轮数，0 关闭")
     p.add_argument("--total-hours",type=float,help="累计整片小时数，可用小数，与 --total-seconds 二选一")
@@ -269,8 +290,8 @@ def parse(argv=None, *, form=False):
     p.add_argument("--min-novelty",type=float,default=.2)
     p.add_argument("--checks-per-round",type=int)
     p.add_argument("--expand-each-round",action="store_true",help="即使有库存也每轮重新规划")
-    p.add_argument("--budget-usd",type=float,help="美元累计上限，含原任务已结算与预留费用")
-    p.add_argument("--token-budget",type=int,help="Token 累计上限，无上限任务改为有限预算时还需同时指定 --budget-usd")
+    p.add_argument("--budget-usd",type=float,help="仅 API 网关可用，美元累计上限含已结算与预留费用")
+    p.add_argument("--token-budget",type=int,help="本地累计 Token 目标。仅 API 网关从无限额切换到有限额时还需指定 --budget-usd")
     p.add_argument("topic",nargs="?",help="主题或关键词")
     p.add_argument("--scope",default="",help="类目定义及语义排除项")
     p.add_argument("--count",type=int,default=5)
@@ -286,6 +307,7 @@ def parse(argv=None, *, form=False):
     args=list(sys.argv[1:] if argv is None else argv)
     flags={x.split("=")[0] for x in args if x.startswith("--")}
     a=p.parse_args(args)
+    if not a.resume:stage_workers(vars(a),p)
     if a.ui:
         if a.topic or flags-{"--ui","--port","--no-open","--google-token-env"}:
             p.error("窗口模式支持 --port、--no-open 和 --google-token-env，其余条件在窗口内设置")
@@ -301,6 +323,8 @@ def parse(argv=None, *, form=False):
     if a.uncapped and (a.token_budget is not None or a.budget_usd is not None or a.resume):
         p.error("--uncapped 仅用于新任务，不与预算参数同时使用")
     if a.flow or a.list_sessions:return vars(a)
+    if cli_config.is_plan() and a.budget_usd is not None:
+        p.error("Codex 企业通道使用工作区额度，无法按美元限额。请用 --token-budget 并核对企业工作区额度。")
     if a.demo or a.replay:
         if a.existing or a.continue_from:p.error("演示或回放不能导入历史数据")
     a.channels_explicit=bool(a.channels)
@@ -329,15 +353,15 @@ def parse(argv=None, *, form=False):
     if a.index_only:
         if not a.continue_from and not a.existing:p.error("请用 --existing 或 --continue-from 指定历史数据")
         return vars(a)
-    if any(not 1<=x<=4 for x in (a.review_workers,a.vision_workers)) or (a.prefetch_pages is not None and not 1<=a.prefetch_pages<=4):
-        p.error("并发审核或预取页数应为 1 到 4")
+    if a.prefetch_pages is not None and not 1<=a.prefetch_pages<=4:
+        p.error("预取页数应为 1 到 4")
     if a.queue_high is not None and not 1<=a.queue_high<=100000:p.error("候选高水位须在 1 到 100000")
     if not 0<a.pass_rate<=1 or not 0<a.avg_minutes<=1e7 or a.max_per_author<0:p.error("请检查通过率、均长和作者上限")
     if a.plan_only and (a.resume or a.replay or a.demo):p.error("容量测算需要新任务参数")
     for values in (a.languages,a.facets):
         if len(values)>32 or any(not flat(v) or len(v)>40 for v in values):p.error("语言或方向最多 32 项，每项 1 到 40 字")
         values[:]=list(dict.fromkeys(values))
-    if not 1<=a.loops<=8 or a.patience<0:p.error("Loop 范围是 1 到 8，patience 不能为负")
+    if a.patience<0:p.error("patience 不能为负")
     if not 0<=a.port<=65535 or a.linger<0:p.error("请检查端口和网页保留时间")
     if a.total_hours is not None:
         if not any(x.split("=")[0]=="--count" for x in (sys.argv[1:] if argv is None else argv)):a.count=1
@@ -358,7 +382,8 @@ def parse(argv=None, *, form=False):
             saved.setdefault("memory_channels",saved.get("channels",[]))
             saved["channels"]=routes
         old_scheduler="prefetch_pages" not in saved
-        if flags-{"--resume","--existing","--work-filter","--channel-filter","--google-token-env","--total-hours","--total-seconds","--count","--rounds","--max-checks","--token-budget","--budget-usd","--no-dashboard","--no-open","--port","--linger","--retry-unknown"}:
+        worker_flags={"--"+key.replace("_","-") for key in STAGE_WORKERS}
+        if flags-worker_flags-{"--resume","--existing","--work-filter","--channel-filter","--google-token-env","--total-hours","--total-seconds","--count","--rounds","--max-checks","--token-budget","--budget-usd","--no-dashboard","--no-open","--port","--linger","--retry-unknown"}:
             p.error("恢复保留原筛选条件和分支。换平台或筛选条件请用 --continue-from")
         for k in ("rounds","max_checks","count","total_seconds"):
             if k=="count" and "--count" not in flags:continue
@@ -368,6 +393,10 @@ def parse(argv=None, *, form=False):
                 if x<saved[k] or not math.isfinite(x):p.error("恢复时只能增加执行上限和累计目标")
                 saved[k]=x
         if saved.get("demo"):p.error("不能恢复演示任务")
+        if cli_config.is_plan() or saved.get("provider")==cli_config.PLAN:
+            if (not cli_config.is_plan() or saved.get("provider")!=cli_config.PLAN
+                    or saved.get("plan_id")!=cli_config.settings()["plan_id"]):
+                p.error("请用原服务商和原 Codex 企业凭据恢复。切换计费方式请另建任务，用 --continue-from 复用排重清单。")
         for k,v in cli_config.settings().items():
             if saved.get(k,v)!=v:p.error("请用原模型、网关与费率恢复，以免混用预算")
             saved[k]=v
@@ -375,10 +404,12 @@ def parse(argv=None, *, form=False):
             from meter import resume_limits
             try:saved.update(resume_limits(ROOT/"runs"/"memory.sqlite3",a.resume,saved,a.token_budget,a.budget_usd))
             except ValueError as exc:p.error(str(exc))
-        saved.setdefault("loops",1)
+        for key in STAGE_WORKERS:
+            if getattr(a,key) is not None:saved[key]=getattr(a,key)
+        stage_workers(saved,p)
         saved.setdefault("patience",2)
         for key,default in dict(languages=[],facets=[],max_per_author=0,queue_high=None,
-                prefetch_pages=1,bulk=False,vision_workers=2,review_workers=2,plan_only=False).items():
+                prefetch_pages=1,bulk=False,plan_only=False).items():
             saved.setdefault(key,default)
         saved.update({k:getattr(a,k) for k in ("no_dashboard","no_open","port","linger","demo","replay")})
         if saved.pop("campaign",None) and not saved.get("campaign_topics"):
@@ -412,6 +443,7 @@ def parse(argv=None, *, form=False):
         a.rounds=max(3,math.ceil(a.max_checks/(a.checks_per_round or max(24,6*a.loops))))
     if a.rounds is None:a.rounds=max(3,(a.count+9)//10)
     if a.uncapped:a.token_budget,a.budget_usd=0,0.0
+    if cli_config.is_plan():a.budget_usd=0.0
     if a.rounds<1 or a.max_checks<1:p.error("预算须为正整数")
     a.platforms=list(dict.fromkeys(a.platforms))
     try:a.channels=capacity.routes(a.platforms,a.channels)
@@ -452,7 +484,7 @@ def main(argv):
         print(path)
         if not cfg["no_open"]:live.open_page(path.as_uri())
         return 0
-    if not cfg["demo"]:cli_config.api_key()
+    if not cfg["demo"]:cli_config.require_access()
     panel,options=prepare(cfg)
     if not cfg["no_dashboard"]:panel.start()
     stop=threading.Event()
@@ -485,11 +517,16 @@ def prepare(cfg):
     folder=ROOT/("demos" if cfg["demo"] else "runs")/(cfg["resume"] or datetime.now().strftime("%Y%m%d-%H%M%S")+"-"+uuid.uuid4().hex[:6])
     print("输出目录",folder,flush=True)
     budget="本地 Token 和费用不限" if cfg.get("uncapped") else f'上限 {cfg["token_budget"]:,} Token / ${cfg["budget_usd"]:g}'
+    if cfg.get("provider")==cli_config.PLAN:
+        limit="未设本地 Token 上限" if cfg.get("uncapped") else f'本地目标 {cfg["token_budget"]:,} Token'
+        budget=limit+"，在途请求可能超出。按企业工作区计量，权限说明 https://developers.openai.com/codex/enterprise/access-tokens"
     print("离线模拟，不会产生费用" if cfg["demo"] else f'{cfg["provider"]} / {cfg["model"]} · {cfg["loops"]} Loop · {budget}',flush=True)
     if cfg.get("bulk") and not cfg.get("demo"):
         projection=capacity.forecast(cfg)
         print(f'按均长 {projection["avg_seconds"]/60:g} 分钟、通过率 {projection["pass_rate"]:.0%} 估计需核验 {projection["expected_checks"]:,} 条，本次上限 {projection["checks_limit"]:,} 条。',flush=True)
-    return live.Panel(cfg,folder),options
+    panel=live.Panel(cfg,folder)
+    if cfg.get("provider")==cli_config.PLAN:panel.data["plan_account"]=cli_config.plan_account()
+    return panel,options
 
 
 def run_job(cfg,panel,options,stop=None,observer=None):
@@ -514,8 +551,9 @@ def run_job(cfg,panel,options,stop=None,observer=None):
     r=execute(cfg,folder,observer=observer or panel.apply,after_run=publish,after_pause=partial,stop=stop,**options)
     result=r["status"]
     costs=r["usage"]["confirmed"]
+    expense="" if cfg.get("provider")==cli_config.PLAN else f'估算 ${costs["usd"]:.6f}，'
     print(f'入选 {result["count"]} 条，整片 {result["seconds"]:,} 秒，差 {result["short_seconds"]:,} 秒。'
-          f'已回执 {costs["tokens"]:,} Token，估算 ${costs["usd"]:.6f}，待核 {costs["reserved"]} 次。',flush=True)
+          f'已回执 {costs["tokens"]:,} Token，{expense}待核 {costs["reserved"]} 次。',flush=True)
     return r
 
 if __name__=="__main__":

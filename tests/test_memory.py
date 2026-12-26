@@ -104,6 +104,22 @@ def test_youtube_timeline():
     frames=timeline(meta,251,"test")
     assert frames[101][0]==202 and frames[101][2]==1 and "/M1.jpg" in frames[101][1]
 
+def test_preview_sheets_parallel_order_and_isolation(monkeypatch):
+    import previews,threading
+    barrier=threading.Barrier(3,timeout=3)
+    reads=[]
+    def read(url,ref):
+        reads.append(url)
+        barrier.wait()
+        if url=="b":raise ValueError("missing")
+        return photos()[0][1]
+    timeline=[(t,key,0,1,160,120) for t,key in zip((10,25,40,60,75,90),"aabbcc")]
+    monkeypatch.setattr(previews,"timeline",lambda *_:timeline)
+    monkeypatch.setattr(previews,"read",read)
+    frames,_=previews.sample(dict(url="mock",seconds=100,_preview={"kind":"yt"}))
+    assert sorted(reads)==["a","b","c"]
+    assert [v[0] for v in frames]==[10,25,75,90]
+
 def test_temporal_near_dupes_and_index_persistence(tmp_path):
     mem=new_mem(tmp_path)
     index=VisualIndex(mem)
@@ -142,7 +158,10 @@ def test_channel_health_reorders_and_skips_failures(tmp_path):
     unavailable=[dict(x,source="Agent Reach",hint="gym") for x in items(20,28)]
     mem.ingest(1,plan,unavailable+[dict(x,url="https://www.bilibili.com/video/av"+x["hint"]) for x in items(1,4)],[])
     for x in list(mem.db.execute("SELECT data FROM pool WHERE src='Agent Reach' LIMIT 4")):
-        mem.mark(dict(json.loads(x[0]),status="待核验"))
+        row=dict(json.loads(x[0]),status="待核验")
+        mem.claim([row])
+        mem.mark(row)
+        with pytest.raises(RuntimeError,match="领取记录"):mem.mark(row)
     assert mem.blocked()=={"YouTube"}
     assert all(r["source"]=="OpenCLI" for r in mem.take(3))
     assert "Agent Reach" not in mem.schedule(dict(zh="体操",en="gym"),mem.history())

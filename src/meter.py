@@ -49,11 +49,16 @@ def committed_usage(db,job):
 
 def resume_limits(path,job,saved,tokens,usd):
     """A resume changes cumulative ceilings, never the ledger or original prices."""
-    if is_uncapped(saved) and (tokens is None or usd is None):
+    plan=saved.get("provider")=="codex-enterprise"
+    if plan and usd is not None:
+        raise ValueError("Codex 企业额度仅支持 Token 目标")
+    if not plan and is_uncapped(saved) and (tokens is None or usd is None):
         raise ValueError("无上限任务改为有限预算时，请同时设置 --token-budget 和 --budget-usd")
     if tokens is None:tokens=saved.get("token_budget")
     if usd is None:usd=saved.get("budget_usd")
-    if (type(tokens) is not int or tokens<=0 or type(usd) not in (int,float)
+    if plan:
+        if type(tokens) is not int or tokens<=0 or usd!=0:raise ValueError("请设置正整数 Token 目标")
+    elif (type(tokens) is not int or tokens<=0 or type(usd) not in (int,float)
             or not math.isfinite(usd) or usd<=0):
         raise ValueError("Token 与美元累计上限都必须是正数")
     try:
@@ -64,7 +69,10 @@ def resume_limits(path,job,saved,tokens,usd):
             usage=committed_usage(db,job)
     except (OSError,sqlite3.Error):
         raise ValueError("无法读取原任务的用量账本，请检查 SQLite 断点和费用记录") from None
-    if tokens<=usage["total_tokens"] or usd<=usage["total_usd"]:
+    if plan:
+        if tokens<=usage["total_tokens"]:
+            raise ValueError(f'累计目标必须高于已结算与预留合计的 {usage["total_tokens"]:,} Token')
+    elif tokens<=usage["total_tokens"] or usd<=usage["total_usd"]:
         raise ValueError(f'累计预算必须高于已结算与预留合计的 {usage["total_tokens"]:,} Token'
                          f' 和 ${usage["total_usd"]:.10f}，请提高不足的上限')
     return dict(uncapped=False,token_budget=tokens,budget_usd=usd)
@@ -98,6 +106,9 @@ class Meter:
         self.inflight=set()
         self.lock=threading.RLock()
         self.rates=cfg.get("rates",PRICES)
+        self.plan=cfg.get("provider")=="codex-enterprise"
+        if self.plan:
+            self.rates=dict.fromkeys(PRICES,0.0)
         conn.execute("""CREATE TABLE IF NOT EXISTS calls(
             job TEXT, key TEXT, turn INTEGER, role TEXT, status TEXT,
             i INTEGER, o INTEGER, cached INTEGER, writes INTEGER, usd REAL, images INTEGER,
@@ -108,6 +119,15 @@ class Meter:
         # No synthetic model answers or zero-cost entries in the receipt ledger.
         conn.execute("""CREATE TABLE IF NOT EXISTS model_recovery(
             job TEXT, key TEXT, action TEXT, PRIMARY KEY(job,key))""")
+        # Optional, job-local cache. A hit is never recorded as another paid call.
+        try:
+            conn.execute("""CREATE TABLE IF NOT EXISTS visual_misses(
+                id INTEGER PRIMARY KEY, job TEXT NOT NULL, fingerprint TEXT NOT NULL,
+                n INTEGER NOT NULL, why TEXT NOT NULL, style TEXT, animated TEXT,
+                UNIQUE(job,fingerprint))""")
+            conn.execute("CREATE INDEX IF NOT EXISTS recent_visual_misses ON visual_misses(job,id)")
+        except sqlite3.Error:
+            pass
         # Load once on startup/recovery. Only this serialized object mutates the ledger.
         self.used=dict(tokens=0,usd=0.)
         self.roles={r:dict(role=r,calls=0,input=0,output=0,cached=0,write=0,tokens=0,usd=0.) for r in LIMITS}
@@ -177,6 +197,54 @@ class Meter:
     def key(self,role,payload):
         return digest([self.turn,role,payload])
 
+    @staticmethod
+    def _miss(fingerprint,n,why,style,animated):
+        if (not isinstance(fingerprint,str) or len(fingerprint)!=64 or
+                any(c not in "0123456789abcdef" for c in fingerprint) or
+                type(n) is not int or not 0<n<2**63 or
+                not isinstance(why,str) or not why.strip() or len(why)>240 or
+                "data:image" in why.lower() or "base64" in why.lower()):
+            return None
+        decision=dict(verdict="no",hits=[],why=why)
+        if style is not None or animated is not None:
+            if (style,animated) not in (("no","yes"),("yes","no"),("no","no")):
+                return None
+            decision.update(style_match=style,animated_scene=animated)
+        return n,decision
+
+    @serialized
+    def visual_miss(self,fingerprint):
+        if not isinstance(fingerprint,str) or len(fingerprint)!=64:return None
+        try:
+            row=self.conn.execute("""SELECT n,why,style,animated FROM visual_misses
+                WHERE job=? AND fingerprint=?""",(self.job,fingerprint)).fetchone()
+            return self._miss(fingerprint,*row) if row else None
+        except (sqlite3.Error,UnicodeError):
+            return None
+
+    @serialized
+    def save_visual_miss(self,fingerprint,n,decision):
+        """Cache only definite, zero-hit rejections. Keep no image or request payload."""
+        if (not isinstance(decision,dict) or decision.get("verdict")!="no"
+                or decision.get("hits")!=[]):return
+        why=decision.get("why")
+        style,animated=decision.get("style_match"),decision.get("animated_scene")
+        if ("style_match" in decision or "animated_scene" in decision) and (
+                style is None or animated is None):return
+        if not self._miss(fingerprint,n,why,style,animated):return
+        try:
+            # Never commit or roll back another ledger operation's transaction.
+            if self.conn.in_transaction:return
+            with self.conn:
+                self.conn.execute("""INSERT OR IGNORE INTO visual_misses
+                    (job,fingerprint,n,why,style,animated) VALUES(?,?,?,?,?,?)""",
+                    (self.job,fingerprint,n,why,style,animated))
+                self.conn.execute("""DELETE FROM visual_misses WHERE job=? AND id<=(
+                    SELECT id FROM visual_misses WHERE job=? ORDER BY id DESC LIMIT 1 OFFSET 1024)""",
+                    (self.job,self.job))
+        except (sqlite3.Error,UnicodeError):
+            pass
+
     @serialized
     def cached(self,key):
         r=self.conn.execute("SELECT status,answer FROM calls WHERE job=? AND key=?",(self.job,key)).fetchone()
@@ -218,13 +286,27 @@ class Meter:
         if role=="auditor" and action=="retry":ceiling*=2
         # Keep the model's per-call output bound and the normal cost reservation.
         o=ceiling
-        if not is_uncapped(self.cfg):
+        if self.plan and not is_uncapped(self.cfg):
+            # CLI-managed context may be much larger than our typed payload.
+            # Use confirmed input (including cached tokens) as a floor when
+            # several workers reserve in parallel, including after a resume.
+            observed=self.roles[role]
+            if observed["calls"]:
+                i=max(i,observed["input"]//observed["calls"])
+            else:
+                i=max(i,max((r["input"]//r["calls"] for r in self.roles.values() if r["calls"]),default=0))
+            # Plan requests cannot set max_output_tokens. Only dispatch if the
+            # whole estimate fits. Completed receipts always replace estimates.
+            if self.used["tokens"]+i+o>self.cfg["token_budget"]:
+                failure=WaitBudget if self.inflight else StopBudget
+                raise failure("剩余 Token 预算不足以预留下一次 Codex 请求，已停止派单")
+        elif not is_uncapped(self.cfg):
             # Subtract displayed decimal amounts before flooring. Binary cancellation
             # at the boundary can otherwise reject a request that fits exactly.
             remaining=Decimal(str(self.cfg["budget_usd"]))-Decimal(str(self.used["usd"]))
             allowance=(remaining*10**6-i*Decimal(str(high)))/Decimal(str(rates["output"]))
             o=min(ceiling,self.cfg["token_budget"]-self.used["tokens"]-i,int(allowance))
-        if o<min(350,ceiling):
+        if not self.plan and o<min(350,ceiling):
             failure=WaitBudget if self.inflight else StopBudget
             short=[]
             minimum=min(350,ceiling)

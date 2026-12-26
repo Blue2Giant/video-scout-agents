@@ -95,6 +95,16 @@ header {background:#fff; border-bottom:1px solid var(--line)}
 #bottleneck {line-height:1.4; margin-top:3px; overflow-wrap:anywhere}
 #phase {font-size:14px; color:var(--teal)}
 .monitor.warn #phase {color:#8b530d}
+#workerLoad {grid-column:1/-1; display:grid; grid-template-columns:auto repeat(3,minmax(0,1fr)); align-items:center; gap:18px; border-top:1px solid var(--line); padding-top:10px; margin-top:-5px; font-size:13px}
+#workerLoad small {display:block; font-size:12px; color:var(--muted)}
+#workerLoad>div {--accent:var(--teal); min-width:0}
+#workerLoad>div:nth-child(3) {--accent:var(--blue)}
+#workerLoad>div:nth-child(4) {--accent:var(--violet)}
+#workerLoad b {color:var(--muted); line-height:20px}
+#workerLoad b[data-busy=true] {color:var(--accent); font-size:15px}
+#workerLoad progress {height:5px; margin-top:4px}
+#workerLoad progress::-webkit-progress-value {background:var(--accent)}
+#workerLoad progress::-moz-progress-bar {background:var(--accent)}
 #historyBar {grid-column:1/-1; display:flex; align-items:center; flex-wrap:wrap; gap:4px 16px; padding:8px 12px; border-radius:8px; background:#edf4fb; color:#245a9c; font-size:12px}
 #historyBar[data-state="error"] {background:#fff1e4; color:#99430e}
 #historyBar strong {font-size:13px}
@@ -166,7 +176,7 @@ h2 {font-size:17px; line-height:1.4}
 .loop[aria-pressed="true"] {box-shadow:inset 0 0 0 1.5px var(--color); background:#fff}
 [data-stage="queued"],[data-stage="retry"] {--color:#965400}
 [data-stage="search"],[data-stage="plan"],[data-stage="commit"],[data-stage="done"] {--color:var(--teal)}
-[data-stage="review"] {--color:var(--blue)}
+[data-stage="link"],[data-stage="review"] {--color:var(--blue)}
 [data-stage="visual"] {--color:var(--violet)}
 [data-stage="stop"] {--color:#99430e}
 .tile {padding:9px; display:grid; gap:4px; font-size:13px}
@@ -266,6 +276,10 @@ footer {padding:16px 2px 24px; font-size:12px}
 }
 @media (max-width:640px) {
   .monitor {grid-template-columns:1fr}
+  #workerLoad {grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px 12px}
+  #workerLoad>strong {grid-column:1/-1; display:flex; align-items:center; justify-content:space-between}
+  #workerLoad .line {display:block}
+  #workerLoad b {display:block; font-size:14px}
   .collected {display:grid; grid-template-columns:1fr 1fr; padding:12px 13px}
   .collected>div,.collected>div:first-child {padding:0 4px; min-width:0}
   .collected>div+div {border-left:0}
@@ -377,6 +391,12 @@ footer {padding:16px 2px 24px; font-size:12px}
         <div><span>累计提交 / 上限</span><strong id="submitted">—</strong></div>
       </div>
       <div><b id="phase">等待读取</b><p id="bottleneck"></p></div>
+      <div id="workerLoad" hidden>
+        <strong>核验并发<small>忙碌线程 / 上限</small></strong>
+        <div><div class="line">链接核验<b id="linkWorkers">—</b></div><progress id="linkLoad" aria-hidden="true" hidden></progress></div>
+        <div><div class="line">元信息初审<b id="reviewWorkers">—</b></div><progress id="reviewLoad" aria-hidden="true" hidden></progress></div>
+        <div><div class="line">画面复审<b id="visualWorkers">—</b></div><progress id="visualLoad" aria-hidden="true" hidden></progress></div>
+      </div>
       <div id="historyBar" hidden>
         <strong id="historyStatus"></strong>
         <span id="historyBase"></span>
@@ -469,7 +489,7 @@ footer {padding:16px 2px 24px; font-size:12px}
     <div class="lower">
       <section class="panel" id="ledger" aria-label="模型用量与预算">
         <div class="heading">
-          <h2>Token 与费用</h2>
+          <h2 id="ledgerTitle">Token 与费用</h2>
           <span class="tag" id="billing">按调用预留与结算</span>
         </div>
         <div class="gauges">
@@ -478,7 +498,11 @@ footer {padding:16px 2px 24px; font-size:12px}
             <progress id="tokenBar" aria-label="Token 预算占用" max="1" value="0"></progress>
             <p id="tokenInfo"></p>
           </div>
-          <div>
+          <div id="planUsage" hidden>
+            <div class="line"><b>Codex 企业额度</b><a id="managePlan" target="_blank" rel="noopener noreferrer" hidden>企业权限说明 ↗</a></div>
+            <p>额度以企业工作区设置和账单为准。达限后暂停，不自动切回付费网关。</p>
+          </div>
+          <div id="costGauge">
             <div class="line"><b>费用估算 · USD</b><span id="cost">—</span></div>
             <progress id="costBar" aria-label="费用预算占用" max="1" value="0"></progress>
             <p id="costInfo"></p>
@@ -486,7 +510,7 @@ footer {padding:16px 2px 24px; font-size:12px}
         </div>
         <div class="tableWrap">
           <table aria-label="各模型角色已结算用量">
-            <thead><tr><th>角色</th><th>调用次数</th><th>输入</th><th>输出</th><th>Token 占比</th><th>估算费用</th><th>费用占比</th></tr></thead>
+            <thead><tr><th>角色</th><th>调用次数</th><th>输入</th><th>输出</th><th>Token 占比</th><th id="costHeading">估算费用</th><th id="shareHeading">费用占比</th></tr></thead>
             <tbody id="roles"></tbody>
           </table>
         </div>
@@ -553,10 +577,15 @@ function renderLanes(s) {
   line('laneTokens','已结算 Token',(_,r) => r.tokens,number);
   line('laneTokenShare','Token 占比',(_,r) => share(r.tokens,u.tokens),progressText,true);
   line('laneReserved','预留 Token',(_,r) => r.reserved_tokens,number);
-  line('laneFees','估算费用',(_,r) => r.usd,usd);
-  line('laneHeldFees','预留费用',(_,r) => r.reserved_usd,usd);
-  const info = u.tokens==null?['历史任务未记录用量']:['已结算 ' + number(u.tokens) + ' Token · ' + (u.usd==null?'—':usd(u.usd)),
-    '预留 ' + (u.reserved_tokens==null?'—':number(u.reserved_tokens)) + ' Token · ' + (u.reserved_usd==null?'—':usd(u.reserved_usd))];
+  const plan = s.provider === 'codex-enterprise';
+  $('laneFees').hidden = $('laneHeldFees').hidden = plan;
+  if (!plan) {
+    line('laneFees','估算费用',(_,r) => r.usd,usd);
+    line('laneHeldFees','预留费用',(_,r) => r.reserved_usd,usd);
+  }
+  const cost = value => plan ? '' : ' · ' + (value==null?'—':usd(value));
+  const info = u.tokens==null?['历史任务未记录用量']:['已结算 ' + number(u.tokens) + ' Token' + cost(u.usd),
+    '预留 ' + (u.reserved_tokens==null?'—':number(u.reserved_tokens)) + ' Token' + cost(u.reserved_usd)];
   if (!billing.size) info.unshift('暂无分支账目');
   if (loops.some(l => l.seconds == null) && g.seconds) info.unshift('旧记录缺少分支时长');
   set('laneStatus',info.join('　/　'));
@@ -608,7 +637,7 @@ function targets(progress,goal) {
   };
 }
 const roles = {planner:'全局规划', reviewer:'元信息初审', auditor:'画面复审', arbitrator:'重复仲裁'};
-const stages = {idle:'待命',plan:'规划',queued:'排队',search:'检索',review:'初审',visual:'复审',retry:'重试',commit:'提交',done:'完成',stop:'停止'};
+const stages = {idle:'待命',plan:'规划',queued:'排队',search:'检索',link:'核验链接',review:'初审',visual:'复审',retry:'重试',commit:'提交',done:'完成',stop:'停止'};
 const statusText = {starting:'准备中', running:'运行中', finished:'已结束', interrupted:'已中断', exporting:'导出中'};
 const lifeText={paused:'已暂停',completed:'已达标',partial:'未达标',interrupted:'已中断',archived:'已归档'};
 const modes = {archive:'历史任务',live:'实时任务', demo:'模拟演示', replay:'历史回放'};
@@ -659,10 +688,13 @@ function gauge(id, used, max) {
   bar.value = n(used);
   bar.classList.toggle('warn', ['tokenBar','costBar'].includes(id) && max > 0 && used / max >= .9);
 }
-function renderLedger(u, demo) {
-  if(u.tokens===null || u.usd===null){
+function renderLedger(u, demo, plan = false) {
+  set('ledgerTitle',plan ? 'Token 与企业用量' : 'Token 与费用');
+  $('planUsage').hidden = !plan;
+  $('costGauge').hidden = $('costHeading').hidden = $('shareHeading').hidden = plan;
+  if(u.tokens===null || (!plan && u.usd===null)){
     set('usageSummary','历史任务未记录完整用量');
-    set('billing','该任务没有完整计费回执。');
+    set('billing','该任务没有完整用量回执。');
     for(const k of ['tokens','cost','tokenInfo','costInfo'])set(k,'—');
     $('tokenBar').hidden=$('costBar').hidden=true;
     $('roles').replaceChildren();return;
@@ -671,34 +703,57 @@ function renderLedger(u, demo) {
   const total = n(u.usd) + n(u.reserved_usd);
   const uncapped = u.uncapped === true && u.token_budget === 0 && u.budget_usd === 0;
   const noLimit = uncapped ? '本地无上限' : '—';
-  set('usageSummary',(demo ? '模拟' : '') + '已结算 ' + number(u.tokens) + ' Token · ' + usd(u.usd) + ' · 预留 ' + usd(u.reserved_usd) + ' ↓');
-  set('billing',demo ? '模拟用量 · 不产生费用' : (uncapped ? '本地不设预算上限 · ' : '') + '调用前预留 → 回执后结算');
+  set('usageSummary',plan ? '已结算 ' + number(u.tokens) + ' Token · 预留 ' + number(u.reserved_tokens) + ' Token ↓' :
+    (demo ? '模拟' : '') + '已结算 ' + number(u.tokens) + ' Token · ' + usd(u.usd) + ' · 预留 ' + usd(u.reserved_usd) + ' ↓');
+  set('billing',plan ? (uncapped ? '未设本地 Token 目标' : '本地 Token 目标 · 在途请求可能超出') : demo ? '模拟用量 · 不产生费用' : (uncapped ? '本地不设预算上限 · ' : '') + '调用前预留 → 回执后结算');
   set('tokens',number(used) + ' / ' + (u.token_budget ? number(u.token_budget) : noLimit));
-  set('cost',usd(total) + ' / ' + (u.budget_usd ? usd(u.budget_usd) : noLimit));
+  set('cost',plan ? '' : usd(total) + ' / ' + (u.budget_usd ? usd(u.budget_usd) : noLimit));
   set('tokenInfo','已结算 ' + number(u.tokens) + ' · 预留 ' + number(u.reserved_tokens));
-  set('costInfo','已结算 ' + usd(u.usd) + ' · 预留 ' + usd(u.reserved_usd));
+  set('costInfo',plan ? '' : '已结算 ' + usd(u.usd) + ' · 预留 ' + usd(u.reserved_usd));
   gauge('tokenBar',used,u.token_budget);
-  gauge('costBar',total,u.budget_usd);
+  gauge('costBar',total,plan ? 0 : u.budget_usd);
   const table = Object.keys(roles).map(key => (u.roles || []).find(r => r.role === key) || {role:key});
   rows('roles',table,'tr',Array(7).fill('td'), (tr,r) => {
     const fields = [roles[r.role],number(r.calls),number(r.input),number(r.output),
       portion(r.tokens,u.tokens),usd(r.usd),portion(r.usd,u.usd)];
-    fields.forEach((value,i) => put(tr.children[i],value));
+    fields.forEach((value,i) => {
+      const cell = tr.children[i];
+      cell.hidden = plan && i >= 5;
+      put(cell,cell.hidden?'':value);
+    });
   });
   const cached = table.reduce((sum,r) => sum + n(r.cached),0);
   const writes = table.reduce((sum,r) => sum + n(r.write),0);
   set('priceNote','预留中的请求 ' + number(u.reserved) + ' 次。角色占比仅统计已结算用量。输入含缓存读取 ' +
-    number(cached) + '、写入 ' + number(writes) + ' Token。' + (demo ? '' : '最终费用以供应商账单为准。'));
+    number(cached) + '、写入 ' + number(writes) + ' Token。' + (plan ? 'Token 统计不能换算为企业剩余额度。' : demo ? '' : '最终费用以供应商账单为准。'));
 }
 function loopState(l) {
   const active = (l.searching || []).length > 0;
   if (!active) return stageText(l.stage);
-  return ['review','visual','commit','queued','retry'].includes(l.stage) ? '检索 + ' + stageText(l.stage) : '检索';
+  return ['link','review','visual','commit','queued','retry'].includes(l.stage) ? '检索 + ' + stageText(l.stage) : '检索';
 }
 function progressText(value) {
   if (value > 0 && value < .001) return '不足 0.1%';
   if (value >= .9995 && value < 1) return '超过 99.9%';
   return portion(value,1);
+}
+function stageWorkers(s) {
+  if (s.status !== 'running' || s.mode === 'archive' || s.mode === 'demo' || s.provider === 'offline-demo') return {};
+  return s.queue?.stage_workers || {};
+}
+function renderWorkers(workers, skipVision) {
+  const keys = ['link','review','visual'];
+  $('workerLoad').hidden = !keys.some(key => workers[key]);
+  for (const key of keys) {
+    const worker = workers[key];
+    const skipped = key === 'visual' && skipVision;
+    const enabled = !skipped && worker?.limit > 0;
+    const label = enabled ? number(worker.active) + ' / ' + number(worker.limit) :
+                  skipped || worker?.limit === 0 ? '未启用' : '—';
+    set(key + 'Workers',label);
+    $(key + 'Workers').dataset.busy = String(Boolean(enabled && worker.active));
+    gauge(key + 'Load',worker?.active,enabled ? worker.limit : 0);
+  }
 }
 function renderMonitor(s) {
   const {limits={},queue={},progress:g={},goal={},tools=[],loops=[],usage:u={},planner={},diversity={},history:h={}} = s;
@@ -714,9 +769,11 @@ function renderMonitor(s) {
   set('heldLabel',s.mode==='archive'||['finished','interrupted'].includes(s.status)?'已存待处理':'审核在途');
   set('inflight',g.inflight == null ? '—' : number(g.inflight));
   set('submitted',number(g.checked) + ' / ' + (limits.max_checks ? number(limits.max_checks) : '—'));
+  const workers = stageWorkers(s);
+  renderWorkers(workers,s.vision === 'metadata');
   const platform = (limits.platforms || []).join('、');
   const criteria = [platform ? '限 ' + platform : '全部支持平台',s.vision === 'metadata' ? '仅元信息' : '含画面复审'];
-  if (u.uncapped === true) criteria.push('本地不设 Token 和费用上限');
+  if (u.uncapped === true) criteria.push(s.provider==='codex-enterprise'?'本地不设 Token 上限':'本地不设 Token 和费用上限');
   if (limits.min_seconds) criteria.push('单条 ≥ ' + duration(limits.min_seconds));
   if (limits.max_seconds) criteria.push('单条 ≤ ' + duration(limits.max_seconds));
   if (limits.max_per_author) criteria.push('每位作者 ≤ ' + limits.max_per_author + ' 条');
@@ -737,8 +794,9 @@ function renderMonitor(s) {
   if (h.status === 'building') phases.push('建立历史索引');
   if (planner.status === 'running') phases.push('规划');
   if (tools.some(t => t.active)) phases.push('检索');
-  for (const stage of ['review','visual','retry','commit']) {
-    if (loops.some(l => l.stage === stage)) phases.push(stages[stage]);
+  for (const stage of ['link','review','visual','retry','commit']) {
+    if (stage === 'visual' && s.vision === 'metadata') continue;
+    if (workers[stage]?.active ?? loops.some(l => l.stage === stage)) phases.push(stages[stage]);
   }
   const running = s.status === 'running';
   const retrying = running && (phases.includes(stages.retry) || planner.status === 'retry');
@@ -821,9 +879,13 @@ function renderFocus(s) {
 function renderPipeline(s) {
   const {loops=[], tools=[], planner={}, progress={}, goal={}, usage={}} = s;
   const working = s.status === 'running';
-  const match = stage => loops.filter(l => l.stage === stage);
+  const match = stage => loops.filter(l => l[stage+'_active'] != null ? l[stage+'_active']>0 : l.stage===stage);
   const ids = stage => match(stage).map(l => l.loop).join('、');
-  const checking = ids('review'), visual = ids('visual'), submitting = ids('commit');
+  const workers = stageWorkers(s);
+  const linking = workers.link?.active ?? ids('link');
+  const reviewing = workers.review?.active ?? ids('review');
+  const checking = linking || reviewing;
+  const visual = workers.visual?.active ?? ids('visual'), submitting = ids('commit');
   const waiting = tools.reduce((sum,t) => sum + n(t.waiting),0);
   const active = tools.reduce((sum,t) => sum + n(t.active),0);
   const roleCalls = key => number((usage.roles || []).find(r => r.role === key)?.calls);
@@ -845,7 +907,7 @@ function renderPipeline(s) {
     btn.title = [l.focus,(l.searching || []).join('、'),l.detail].filter(Boolean).join(' · ');
     btn.setAttribute('aria-label','Loop ' + l.loop + ' ' + (l.focus || '') + ' ' + loopState(l));
     btn.setAttribute('aria-pressed',String(selected === l.loop));
-    btn.classList.toggle('busy',Boolean(working && (l.searching?.length || ['plan','search','review','visual','retry','commit'].includes(l.stage))));
+    btn.classList.toggle('busy',Boolean(working && (l.searching?.length || ['plan','search','link','review','visual','retry','commit'].includes(l.stage))));
     put(btn.children[0],l.loop);
     put(btn.children[1],l.focus || '待分配');
     put(btn.children[2],loopState(l));
@@ -862,18 +924,20 @@ function renderPipeline(s) {
     $('channels').children[i].title = [t.q || t.idle_reason,
       '占用 ' + duration(t.busy_seconds) + ' / 有效运行 ' + duration(s.elapsed) + '，不含中断间隔'].filter(Boolean).join(' · ');
   });
-  set('screenSummary',checking ? '正在处理 Loop ' + checking : '共享候选池');
+  const screenLoops = [...new Set([...match('link'),...match('review')].map(l=>l.loop))].join('、');
+  set('screenSummary',workers.link ? '共享候选池 · 在途 ' + number(progress.inflight) + ' 条' : screenLoops ? '正在处理 Loop ' + screenLoops : '共享候选池');
   tiles('verify',[
     ['链接去重',number(progress.duplicates),'已识别的重复候选'],
-    ['审核在途',progress.inflight == null ? '—' : number(progress.inflight),'待领取 ' + number(progress.pending) + ' 条'],
-    ['元信息初审',roleCalls('reviewer') + ' 次','核验原页、主题与时长',working && checking]
+    workers.link || linking ? ['链接核验',workers.link ? linking+' / '+workers.link.limit : '核验中',linking && ids('link') ? 'Loop '+ids('link') : '待领取 ' + number(progress.pending) + ' 条',working && linking] :
+      ['审核在途',progress.inflight == null ? '—' : number(progress.inflight),'待领取 ' + number(progress.pending) + ' 条'],
+    ['元信息初审',workers.review ? reviewing+' / '+workers.review.limit : roleCalls('reviewer') + ' 次',reviewing && ids('review') ? 'Loop '+ids('review') : '累计 '+roleCalls('reviewer')+' 次',working && reviewing]
   ]);
   const skip = s.vision === 'metadata';
-  set('visionSummary',skip ? '已跳过画面复审' : visual ? '正在处理 Loop ' + visual : '独立判断画面主题');
+  set('visionSummary',skip ? '已跳过画面复审' : visual && ids('visual') ? '正在处理 Loop ' + ids('visual') : '独立判断画面主题');
   tiles('review',skip ? [['仅元信息','', '当前任务未启用画面复审']] : [
     ['预览抽帧','','画面证据'],
     ['相似检索','','CLIP + FAISS'],
-    ['画面复审',roleCalls('auditor') + ' 次','重复仲裁 ' + roleCalls('arbitrator') + ' 次',working && visual]
+    ['画面复审',workers.visual ? visual+' / '+workers.visual.limit : roleCalls('auditor') + ' 次','累计 '+roleCalls('auditor')+' 次 · 仲裁 ' + roleCalls('arbitrator') + ' 次',working && visual]
   ]);
   set('commitSummary',submitting ? '正在处理 Loop ' + submitting :
     target.durationFirst ? '按累计时长验收' : goal.total_seconds ? '条数与时长均需达标' : '按条数验收');
@@ -942,7 +1006,8 @@ function render() {
   if (!s) return;
   const {loops=[], progress={},goal={}} = s;
   set('topic',s.topic || '视频寻源');
-  set('model',[s.provider,s.model].filter(Boolean).join(' / '));
+  const plan = s.provider === 'codex-enterprise';
+  set('model',(plan ? ['Codex 企业额度',s.plan_account,s.model] : [s.provider,s.model]).filter(Boolean).join(' / '));
   const demo = s.mode === 'demo' || s.provider === 'offline-demo';
   set('mode',embedded ? (demo ? '离线回放 · 模拟演示' : '离线回放') : (modes[s.mode] || '任务') + (viewing ? ' · 本地快照' : ''));
   $('mode').dataset.mode = demo ? 'demo' : s.mode;
@@ -958,7 +1023,7 @@ function render() {
   renderMonitor(s);
   renderQueries(s);
   renderPipeline(s);
-  renderLedger(s.usage || {},demo);
+  renderLedger(s.usage || {},demo,plan);
   renderEvents(s.events || []);
   controls();
 }
@@ -1056,6 +1121,8 @@ if (embedded) {
   else jump(0);
 }
 // BEGIN LIVE POLLING
+$('managePlan').href = 'https://developers.openai.com/codex/enterprise/access-tokens';
+$('managePlan').hidden = false;
 const savedId=typeof location!=='undefined' && location.pathname.match(/^\/history\/(\d{8}-\d{6}-[0-9a-f]{6})$/)?.[1];
 function showCheckpoint(s) {
   const box = $('checkpoint'), link = $('resumeLink');
@@ -1072,7 +1139,7 @@ function showCheckpoint(s) {
   const amount = g.restoring ? '请核对原任务断点。' :
     '已入选 ' + number(g.count) + ' 条 · ' + hhmmss(g.seconds) + '　';
   const warning = s.usage?.reserved ? '待核回执保留估算，已隔离请求不会重发。' : '';
-  set('checkpointText',amount + warning + (studio ? '续跑前可核对进度与费用上限。' :
+  set('checkpointText',amount + warning + (studio ? '续跑前可核对进度与预算。' :
     '在终端运行 video-scout，选择最近任务中的「断点续跑」。'));
 }
 if (typeof location !== 'undefined' && (savedId || location.pathname === '/monitor') && !embedded) {

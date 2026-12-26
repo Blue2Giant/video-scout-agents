@@ -217,6 +217,10 @@ body.resuming #historyLink{display:none}
 </div></header>
 <main>
 <noscript>请启用 JavaScript。</noscript>
+<aside class="note" id="planNotice" hidden>
+<strong>使用 Codex 企业额度</strong><span>额度以企业工作区设置和账单为准。达限后暂停，不自动切回付费网关。</span>
+<a href="https://developers.openai.com/codex/enterprise/access-tokens" target="_blank" rel="noopener noreferrer">企业权限说明 ↗</a>
+</aside>
 <div id="active" hidden><em id="task"></em><strong id="total"></strong><em id="cost"></em><a id="monitorLink" href="/monitor">实时看板 →</a><button class="pauseTask" id="pauseLive" hidden>暂停并保存</button></div>
 <section id="editor">
 <aside class="row" id="resumeSpot" hidden aria-label="最近的未达标任务">
@@ -293,7 +297,7 @@ body.resuming #historyLink{display:none}
 </section>
 <div id="retryWarning" class="alert" hidden>
 <p id="unknownInfo"></p>
-<label class="choice"><input type="checkbox" id="retry_unknown">允许重发未收到回执的请求，并接受可能重复计费。</label>
+<label class="choice"><input type="checkbox" id="retry_unknown"><span id="retryLabel"></span></label>
 </div>
 <details id="targets" open><summary id="targetSummary" hidden>目标与筛选条件<span id="ruleSummary"></span></summary>
 <div class="grid">
@@ -339,15 +343,15 @@ body.resuming #historyLink{display:none}
 </div></details>
 <details id="limits"><summary>预算与执行上限<span id="cap"></span></summary>
 <div class="grid">
-<label id="tokenField">Token 上限<input type="number" min="1" id="token_budget" value="100000"></label>
+<label id="tokenField"><span id="tokenLabel">Token 上限</span><input type="number" min="1" id="token_budget" value="100000"></label>
 <label id="usdField">费用上限（美元）<input type="number" min="0.000001" step="any" id="budget_usd" value="0.50"></label>
 <label>最多核验（条）<input type="number" min="1" placeholder="自动" id="max_checks"></label>
 <label>最多轮数<input type="number" min="1" placeholder="自动" id="rounds"></label>
-<div class="all switch" id="sharedOption" hidden><label><input type="checkbox" id="shared_budget" checked>本次所选分类共用上限</label><small id="sharedHint"></small></div>
+<div class="all switch" id="sharedOption" hidden><label><input type="checkbox" id="shared_budget" checked><span id="sharedLabel">本次所选分类共用上限</span></label><small id="sharedHint"></small></div>
 <p class="all" id="allowance" role="status" hidden></p>
-<div class="all switch" id="uncappedOption"><label><input type="checkbox" id="uncapped">不设本地 Token 与美元上限</label></div>
-<p class="alert all" id="uncappedNotice" hidden>费用可能持续累积，网关仍会计费。开始前需再次确认。关闭网页不会停止任务。</p>
-</div><small>所有 Agent 和 Loop 共用额度。按模型费率预留，任一额度不足就停派并保存断点。网关按实际用量计费。调整目标不会自动提高费用上限。</small>
+<div class="all switch" id="uncappedOption"><label><input type="checkbox" id="uncapped"><span id="uncappedLabel">不设本地 Token 与美元上限</span></label></div>
+<p class="alert all" id="uncappedNotice" hidden></p>
+</div><small id="budgetNote"></small>
 </details>
 <div id="preview" role="status"><div id="route"></div><div id="groupBudget" hidden></div><div id="bounds"></div></div>
 <div class="actions"><button type="button" class="quiet" id="limitButton">设置预算上限</button><span class="muted" id="billHint">启动后将使用已配置的模型和公开搜索服务。</span><button id="start" class="primary" disabled>开始寻源　→</button></div>
@@ -373,7 +377,20 @@ let indexing=false,indexTouched=false,multi=false,draftMulti=false,draftUncapped
 // Both file pickers replace one selection. Only a successful preflight of
 // these exact File objects can authorize a draft. home.last_index is display-only.
 let selectedFiles=[],mountedIndex=null,indexFailure='';
-let checkpoint=null;
+let checkpoint=null,planEnabled=false;
+const isPlan=entry=>entry?.provider==='codex-enterprise';
+const planMode=()=>checkpoint?isPlan(checkpoint):planEnabled;
+const usdSuffix=(value,sep=' · ')=>planMode()?'':sep+dollars(value);
+const planHint='在途请求可能超出本地 Token 目标。';
+function setBudgetMode(){
+ const plan=planMode();
+ text('sharedLabel',plan?'本次所选分类共用 Token 目标':'本次所选分类共用上限');
+ text('tokenLabel',plan?'本地 Token 目标':'Token 上限');
+ text('uncappedLabel',plan?'不设本地 Token 上限':'不设本地 Token 与美元上限');
+ text('uncappedNotice',plan?'仍会消耗 Codex 企业额度。请核对企业工作区设置和账单。关闭网页不会停止任务。':'费用可能持续累积，网关仍会计费。开始前需再次确认。关闭网页不会停止任务。');
+ text('budgetNote',plan?'各 Loop 共用本地 Token 目标。预留不足时停止派单，已发出的请求仍会结算。实际额度以企业工作区设置和账单为准。':'所有 Agent 和 Loop 共用额度。按模型费率预留，任一额度不足就停派并保存断点。网关按实际用量计费。调整目标不会自动提高费用上限。');
+ text('retryLabel',plan?'允许重发未收到回执的请求，并接受可能重复消耗企业额度。':'允许重发未收到回执的请求，并接受可能重复计费。');
+}
 let restoreState=null,opening=0;
 function restoreProgress(){
  const d=restoreState;
@@ -404,7 +421,7 @@ function showContinuity(d){
  restoreState=d;
  show('integrity',false);show('restoreData',true);
  text('savedQueue','Session '+d.job+' · '+num(d.lanes.length)+' 个 Loop');
- text('savedUsage',d.ledger?'已结算 '+num(d.tokens)+' Token · '+dollars(d.usage.usd)+(d.reserved?' · 预留 '+num(d.reserved)+' Token / '+dollars(d.usage.reserved_usd):''):'未找到模型用量账本');
+ text('savedUsage',d.ledger?'已结算 '+num(d.tokens)+' Token'+usdSuffix(d.usage.usd)+(d.reserved?' · 预留 '+num(d.reserved)+' Token'+usdSuffix(d.usage.reserved_usd,' / '):''):'未找到模型用量账本');
  text('selectedState',d.checked||d.inflight?'✓ 本次任务全部选中':'本次任务暂无核验结果');
  const stats=$('recordStats');stats.replaceChildren();
  for(const [label,value] of [['已入选',d.won],['已审未入选',d.checked-d.won],['未提交',d.inflight],['共享待领取',d.pending]]){
@@ -644,8 +661,11 @@ $('limitButton').onclick=()=>{
 };
 function budgetFields(){
  const uncapped=$('uncapped').checked;
- for(const k of ['token_budget','budget_usd'])$(k).disabled=uncapped;
- for(const k of ['tokenField','usdField'])show(k,!uncapped);
+ const plan=planMode();
+ $('token_budget').disabled=uncapped;
+ $('budget_usd').disabled=uncapped||plan;
+ show('tokenField',!uncapped);
+ show('usdField',!uncapped&&!plan);
  show('uncappedNotice',uncapped);
  const group=multi||$('resume_campaign').checked;
  show('sharedOption',!uncapped&&group);
@@ -656,24 +676,29 @@ function budgetFields(){
  show('allowance',!!current&&!uncapped);
  if(current&&!uncapped){
    const tokens=$('token_budget').value,usd=$('budget_usd').value;
-   const hint='累计上限包含本类已结算和预留的 '+num(used)+' Token 与 '+dollars(cost)+'。';
-   const fit=Number(tokens)>used&&Number(usd)>cost;
+   const hint='累计预算包含本类已结算和预留的 '+num(used)+' Token'+usdSuffix(cost,' 与 ')+'。';
+   const fit=Number(tokens)>used&&(plan||Number(usd)>cost);
    text('allowance',restoreState&&!restoreState.ledger?'缺少历史账本，无法核对原用量。':hint+(fit?
-     '可再用 '+num(Number(tokens)-used)+' Token · '+dollars(Number(usd)-cost):'请填写高于上述用量的两项上限。'));
+     '本地预算还剩 '+num(Number(tokens)-used)+' Token'+usdSuffix(Number(usd)-cost):
+     plan?'本地 Token 目标需高于上述用量。':'请填写高于上述用量的两项上限。'));
    $('allowance').classList.toggle('fault',!fit);
  }
- text('cap',uncapped?'无本地上限 · 可改为有限额':'请核对 Token 与美元上限');
- if(current)text('billHint',uncapped?'无本地上限，确认后按网关用量计费。':'按累计用量计费。');
+ text('cap',uncapped?'无本地上限 · 可改为有限额':plan?'请核对本地 Token 目标':'请核对 Token 与美元上限');
+ if(plan)text('billHint',uncapped?'仍会消耗 Codex 企业额度。':planHint);
+ else if(current)text('billHint',uncapped?'无本地上限，确认后按网关用量计费。':'按累计用量计费。');
 }
 function readPlan(){
+ if(current&&planEnabled!==isPlan(checkpoint))
+   throw Error('当前服务与原任务的计费方式不同。请切回原配置续跑，或新建任务并选择旧任务排重。');
  let plan={resume:current,uncapped:$('uncapped').checked,shared_budget:$('shared_budget').checked,import_id:mountedIndex?.import_id||'',allow_missing:$('allowMissing').checked};
  for(const key of whole){
+  if(key==='budget_usd'&&planMode())continue;
   if($('uncapped').checked&&['token_budget','budget_usd'].includes(key))continue;
   if($(key).validity.badInput||!$(key).checkValidity())throw Error('请检查数量、分支和预算范围。');
   plan[key]=$(key).value===''?(key==='max_per_author'?0:null):Number($(key).value);
  }
  if(!plan.count)throw Error('请填写至少入选条数。');
- if(!$('uncapped').checked&&(!plan.token_budget||!plan.budget_usd))throw Error('请填写 Token 和费用上限。');
+ if(!plan.uncapped&&(!plan.token_budget||(!planMode()&&!plan.budget_usd)))throw Error(planMode()?'请填写本地 Token 目标。':'请填写 Token 和费用上限。');
  for(const key of timeFields)plan[key]=seconds($(key).value);
  for(const k of ['work_filter','channel_filter'])plan[k]=$(k).checked;
  if(current){
@@ -723,26 +748,29 @@ function validate(){
   if(group)p.topics=expected;
   if(['work_filter','channel_filter'].some(k=>!!c[k]!==p[k]))throw Error('排重选项与提交条件不一致，请重新确认。');
  }
- if(!!c.uncapped!==$('uncapped').checked)throw Error('费用上限与提交条件不一致，请重新确认。');
+ if(!!c.uncapped!==$('uncapped').checked)throw Error('预算与提交条件不一致，请重新确认。');
  const price=v=>'$'+v.toLocaleString('en-US',{maximumFractionDigits:8});
- const budget=multiplier=>num(c.token_budget*multiplier)+' Token · '+price(c.budget_usd*multiplier);
+ const plan=planMode();
+ const limit=plan?'本地目标':'上限';
+ const budget=multiplier=>num(c.token_budget*multiplier)+' Token'+(plan?'':' · '+price(c.budget_usd*multiplier));
  if(p.topics){
   const n=p.topics.length;
   const hours=c.total_seconds?'时长 '+duration(c.total_seconds)+'、':'';
   const total=c.total_seconds?'时长 '+duration(c.total_seconds*n)+'、':'';
   text('perTopic',n+' 个分类分别验收。每类 '+hours+'至少 '+num(c.count)+' 条，合计 '+total+'至少 '+num(c.count*n)+' 条。');
   show('perTopic',true);
-  text('groupBudget',c.uncapped?'所有分类均不设本地 Token 与费用上限。模型调用仍会计费。':c.shared_budget?'所有分类合计上限 '+budget(1):'每类上限 '+budget(1)+'，'+n+' 类合计上限 '+budget(n)+'。');
+  text('groupBudget',c.uncapped?(plan?'所有分类共用 Codex 企业额度，不设本地 Token 上限。':'所有分类均不设本地 Token 与费用上限。模型调用仍会计费。'):c.shared_budget?'所有分类合计'+limit+' '+budget(1):'每类'+limit+' '+budget(1)+'，'+n+' 类合计 '+budget(n)+'。');
   show('groupBudget',true);
  }
  text('summary',[...(p.facets||[]),...(p.languages||[]),c.vision==='strict'?'画面复审':'仅元信息'].join(' · '));
- text('cap',c.uncapped?'无本地 Token 与费用上限 · 启动前需再次确认':p.topics?c.shared_budget?'合计 '+budget(1):'每类 '+budget(1)+' · 合计 '+budget(p.topics.length):budget(1));
+ text('cap',c.uncapped?(plan?'无本地 Token 上限 · 启动前需再次确认':'无本地 Token 与费用上限 · 启动前需再次确认'):p.topics?c.shared_budget?'合计 '+budget(1):'每类 '+budget(1)+' · 合计 '+budget(p.topics.length):budget(1));
  const h=selectedFiles.length+p.sheets.length;
  if(!current)text('sourceTitle',(p.base?'排除旧任务入选':'同条件记忆')+(h?' · '+h+' 份清单':!$('missingSource').hidden?' · 未添加清单':'')+(p.work_filter?' · 作品与别名排重':'')+(p.channel_filter?' · 频道排重':''));
  if(current){
   text('sourceTitle',[p.work_filter?'作品与别名':'',p.channel_filter?'整频道':'',p.sheets.length?'在线表格':''].filter(Boolean).join(' · ')||'视频 ID');
   text('route',valid.channels.join(' / '));
-  text('billHint',c.uncapped?'费用无上限，确认后按网关用量计费。':'含已结算和预留，剩余 '+num(c.token_budget-restoreState.usage.total_tokens)+' Token · '+dollars(c.budget_usd-restoreState.usage.total_usd));
+  text('billHint',c.uncapped?(plan?'仍会消耗 Codex 企业额度。':'费用无上限，确认后按网关用量计费。'):
+    '扣除已结算和预留，本地预算还剩 '+num(c.token_budget-restoreState.usage.total_tokens)+' Token'+usdSuffix(c.budget_usd-restoreState.usage.total_usd));
  }else text('route',valid.channels.join(' / ')+'　·　'+c.loops+' 个 Loop　·　'+(p.topics?'每类':'')+'最多核验 '+num(c.max_checks)+' 条，'+num(c.rounds)+' 轮'+(p.topics?'，合计最多核验 '+num(c.max_checks*p.topics.length)+' 条，'+num(c.rounds*p.topics.length)+' 轮':''));
  text('bounds',current?'':needsConsent()?(!$('retryWarning').hidden&&!$('retry_unknown').checked?'请先核对未收到回执的请求。':'请展开「已有结果」，核对排重清单。'):f&&f.warnings.length?'按均长 '+duration(f.avg_seconds)+'、通过率 15% 估计，'+(p.topics?'每类':'')+'需核验约 '+num(f.expected_checks)+' 条。'+f.warnings.join('。')+'。':'');
  draftMulti=!!p.topics;draftUncapped=!!c.uncapped;
@@ -757,6 +785,7 @@ function validate(){
 function fill(info,resuming=false){
  current=resuming?info.id:'';
  checkpoint=resuming?info:null;
+ setBudgetMode();
  const seq=++opening;restoreState=null;
  document.body.classList.toggle('resuming',resuming);
  $('targets').open=!resuming;$('targets').classList.toggle('fold',resuming);show('targetSummary',resuming);
@@ -800,7 +829,9 @@ function fill(info,resuming=false){
  text('edit',resuming?'返回首页':'返回修改');
  text('original',resuming?info.id:info.scope);
  text('intentHint',info.intent_hint||'');show('intentHint',!!info.intent_hint);
- text('warnings',(info.warnings||[]).join('。'));show('warnings',!!info.warnings?.length);
+ const warnings=[...(info.warnings||[])];
+ if(planMode()&&info.budget_suggestion?.budget_usd!=null)warnings.push('已识别到美元预算。当前使用 Codex 企业额度，无法按美元限额，请确认本地 Token 目标。');
+ text('warnings',warnings.join('。'));show('warnings',!!warnings.length);
  show('resumeInfo',resuming);
  $('allowMissing').checked=$('retry_unknown').checked=false;
  show('retryWarning',resuming&&info.unknown>0);
@@ -809,7 +840,7 @@ function fill(info,resuming=false){
  show('resumeGroup',!!remaining.length);
  if(resuming){
   show('stopReason',!!info.stop);text('stopReason',info.stop||'');
-  text('unknownInfo',info.unknown?'有 '+num(info.unknown)+' 次请求未收到回执。建议先核对网关账单，重发后旧预留仍会占用预算。':'');
+  text('unknownInfo',info.unknown?'有 '+num(info.unknown)+' 次请求未收到回执。建议先核对'+(planMode()?'企业用量':'网关账单')+'，重发后旧预留仍会占用预算。':'');
   text('resumeScope','本类结束后继续 '+remaining.join(' → '));
   text('resumeHint',(info.inferred?'分类来自原始需求。':'')+'每类独立计时，仅继承排重索引。');
  }
@@ -829,7 +860,7 @@ $('parse').onclick=async()=>{
 };
 async function run(isDemo){
  if(pending||indexing||busy||(!isDemo&&(!draft||needsConsent())))return;
- if(!isDemo&&draftUncapped&&!window.confirm('确认不设本地 Token 与美元上限并'+(current?'续跑':'启动')+(draftMulti?'多分类任务':'寻源')+'？费用可能持续累积，全部模型调用仍由网关计费。关闭网页不会停止任务。'))return;
+ if(!isDemo&&draftUncapped&&!window.confirm(planMode()?'确认不设本地 Token 上限？本任务将持续消耗 Codex 企业额度，实际用量以企业工作区账单为准。关闭网页不会停止任务。':'确认不设本地 Token 与美元上限并'+(current?'续跑':'启动')+(draftMulti?'多分类任务':'寻源')+'？费用可能持续累积，全部模型调用仍由网关计费。关闭网页不会停止任务。'))return;
  const campaign=!isDemo&&draftMulti;
  pending=true;controls();message();
  try{
@@ -885,7 +916,7 @@ function jobs(list){
   $('base').add(new Option(j.topic+' · '+j.id,j.id));
   const item=node('div','');item.className='job';
   const field=(title,subtitle)=>{const box=node('div','');box.append(node('strong',title),node('small',subtitle));item.append(box)};
-  field(j.topic,j.id);field(j.collected==null?'—':duration(j.collected),(j.won??'—')+' 条入选');
+  field(j.topic,j.id+(isPlan(j)?' · Codex 企业额度':''));field(j.collected==null?'—':duration(j.collected),(j.won??'—')+' 条入选');
   field(j.spent==null?'—':num(j.spent)+' Token',j.loops+' 个 Loop'+(j.reserved?' · 预留 '+num(j.reserved):''));
   const badge=node('span',lifeLabels[j.lifecycle]||'历史记录');badge.className='jobTag';badge.dataset.life=j.lifecycle;
   item.firstElementChild.append(badge);item.dataset.job=j.id;item.dataset.label=[j.id,j.topic,badge.textContent].join(' ').toLowerCase();
@@ -903,7 +934,7 @@ function jobs(list){
   if(j.resumable&&!j.launch){const b=node('button','断点续跑');b.disabled=busy;b.onclick=()=>fill(j,true);action.append(b)}
   item.append(action);
   if(!busy&&(j.stop||j.unknown>0)){
-   const warning=node('div',[j.stop,j.unknown>0?num(j.unknown)+' 次请求回执未知，重发可能再次计费':''].filter(Boolean).join(' · '));
+   const warning=node('div',[j.stop,j.unknown>0?num(j.unknown)+' 次请求回执未知，重发可能再次'+(isPlan(j)?'消耗企业额度':'计费'):''].filter(Boolean).join(' · '));
    warning.className='reason';item.append(warning);
   }
   if(j.resumable&&j.remaining_topics?.length){
@@ -951,8 +982,11 @@ async function update(){
  show('campaignLink',!!info.campaign);
  text('build',info.build||'');show('build',!!info.build);
  const setup=info.model==='unconfigured';
- text('model',setup?'未配置网关 · 可先离线演示':info.provider+' / '+info.model);
- if(!current)text('billHint',setup?'真实寻源前请在终端执行 video-scout configure，再重新启动任务窗口。':'开始后使用 '+info.model+' 检索与核验，按回执计费。');
+ planEnabled=isPlan(info);
+ show('planNotice',planEnabled);
+ text('model',setup?'未配置网关 · 可先离线演示':planEnabled?
+   ['Codex 企业额度',info.plan_account,info.model].filter(Boolean).join(' / '):info.provider+' / '+info.model);
+ if(!current)text('billHint',planEnabled?planHint:setup?'真实寻源前请在终端执行 video-scout configure，再重新启动任务窗口。':'开始后使用 '+info.model+' 检索与核验，按回执计费。');
  text('authHint','带 gid 只读所选页。'+(info.private_sheets?'已启用 Google 只读令牌。':'当前读取公开表，私有表可导出 XLSX 导入。'));
  jobs(info.jobs);controls();show('active',info.monitor);
  if(location.hash==='#history'&&window.scrollY<5)requestAnimationFrame(()=>$('history').scrollIntoView());

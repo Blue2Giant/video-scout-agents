@@ -5,7 +5,7 @@ import json
 import sqlite3
 
 import fingerprints
-from memory import Memory, scope_id
+from memory import Memory, scope_id, batch_lane
 from meter import LIMITS, committed_usage
 
 
@@ -82,14 +82,16 @@ def _snapshot(db,job,cfg):
         tasks={"1":dict(phase=st["phase"],items=st["batch"])}
     strict=cfg.get("vision")=="strict"
     for lane,task in tasks.items():
-        entry=lanes[int(lane)]
+        entry=lanes[batch_lane(lane)]
         items=task["items"]
         phase=task["phase"]
-        entry.update(inflight=len(items),phase=phase)
+        entry["inflight"]+=len(items)
+        phase_name="verify" if phase=="review" and not task.get("pages_checked") else phase
+        order=("idle","verify","review","visual")
+        if order.index(phase_name)>order.index(entry["phase"]):entry["phase"]=phase_name
         if phase=="visual":
-            entry["frames"]=sum(strict and r.get("status")=="原页通过" for r in items)
-            entry["commit"]=len(items)-sum(r.get("status")=="原页通过" for r in items)
-        elif phase=="review" and not task.get("pages_checked"):entry["phase"]="verify"
+            entry["frames"]+=sum(strict and r.get("status")=="原页通过" for r in items)
+            entry["commit"]+=len(items)-sum(r.get("status")=="原页通过" for r in items)
     def count(query,*params):return db.execute("SELECT count(*) FROM "+query,params).fetchone()[0]
     queries=count("probes WHERE job=?",job)
     pending=count("pool WHERE space=? AND state='pending'",space)

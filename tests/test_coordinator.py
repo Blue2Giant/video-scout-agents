@@ -66,6 +66,27 @@ def test_commit_race_latest_visual_index(tmp_path):
     assert db.execute("SELECT count(*) FROM pool WHERE state='reserved'").fetchone()==(0,)
     db.close()
 
+def test_bulk_spare_workers_one_lane_with_duplicate_race(tmp_path):
+    rendezvous=threading.Barrier(2,timeout=5)
+    calls=[]
+    class Judges(Two):
+        def decide(self,name,data,images=()):
+            if name=="planner":
+                return dict(branches=[dict(focus="甲",zh="甲",en="甲",web="甲")])
+            if name=="auditor":
+                calls.append((current_loop.get(),data["n"]))
+                rendezvous.wait()
+                return dict(verdict="yes",hits=[1,2,3,4],why="synthetic")
+            return super().decide(name,data,images)
+    def inventory(plan,pages,limit,channels):
+        return [dict(url=f"https://youtu.be/{i:011d}",hint="test",query="甲",source=channels[0])
+                for i in range(2)],[]
+    cfg=options("--loops","1","--count","100","--vision-workers","2")
+    r=execute(cfg,tmp_path/"bulk",Judges,inventory,fake_check,sampler=lambda r:(photos(),"test"))
+    assert sorted(calls)==[(1,1),(1,2)]
+    assert sorted(x["status"] for x in r["records"])==sorted(["入选","重复"])
+    assert r["status"]["count"]==1 and len(r["records"])==2
+
 def test_single_remaining_budget(tmp_path):
     cfg=options("--token-budget","1300")
     cfg["rates"]={"input":3,"output":4,"cached":1,"write":0}
@@ -90,6 +111,78 @@ def test_single_remaining_budget(tmp_path):
     assert meter.snapshot()["usd"]==.00034 and meter.snapshot()["tokens"]==110
     assert meter.snapshot()["reserved"]==0
     db.close()
+
+@pytest.mark.parametrize("loops",[1,4,8])
+def test_shared_pipeline_full_overlap_pause_and_recover(tmp_path,monkeypatch,loops):
+    import scout,continuity
+    from memory import Memory
+    from collections import Counter
+    n=18*loops
+    cfg=options("--loops",str(loops),"--count","100","--max-checks",str(n),
+                "--checks-per-round",str(n),"--queue-high","10","--prefetch-pages","1")
+    # Preload a single shared frontier, independent of worker and planner context.
+    stock=Memory(tmp_path/"memory.sqlite3",cfg,"earlier")
+    inventory=[dict(url=f"https://youtu.be/{i:011d}",hint=str(i),query="sample",source="SearXNG")
+               for i in range(n)]
+    with stock.db:
+        stock.ingest(1,stock.schedule({"web":"sample"},[]),inventory,[])
+    stock.db.close()
+    stop=threading.Event()
+    ready=threading.Event()
+    first=threading.Barrier(loops,timeout=8)
+    pages,initial,frames=Counter(),Counter(),Counter()
+    lane_pages,lane_batches=Counter(),Counter()
+    events=[]
+    lock=threading.Lock()
+    def check(item):
+        with lock:
+            pages[item["n"]]+=1
+            # A faster lane may start its third batch while another lane is
+            # still finishing the second. Place the barrier per lane.
+            lane_pages[item["loop"]]+=1
+            block=lane_pages[item["loop"]]>12
+        if block:assert ready.wait(8)
+        return fake_check(item)
+    class Pipeline(Two):
+        def decide(self,name,data,images=()):
+            assert name=="reviewer"
+            with lock:
+                initial.update(x["n"] for x in data["rows"])
+                lane_batches[current_loop.get()]+=1
+                block=lane_batches[current_loop.get()]>1
+            if block:assert ready.wait(8)
+            else:first.wait()
+            return super().decide(name,data)
+    def inspect(cfg,team,index,row,*args):
+        assert row.get("initial")=="yes"
+        with lock:frames[row["n"]]+=1
+        assert ready.wait(8)
+        row.update(status="画面不符")
+    def observe(event):
+        if event["event"]!="queue":return
+        workers=event["stage_workers"]
+        assert set(workers)=={"link","review","visual"}
+        assert all(0<=w["active"]<=w["limit"]==loops for w in workers.values())
+        if all(w["active"]==loops for w in workers.values()):
+            events.append(event)
+            stop.set()
+            ready.set()
+    def forbidden(*args):pytest.fail("Unexpected network")
+    monkeypatch.setattr(scout,"visual",inspect)
+    args=(tmp_path/"pipeline",Pipeline,forbidden,check,lambda _: ([],"fixture"))
+    partial=execute(cfg,*args,stop=stop,observer=observe)
+    assert events and sum(j["count"] for j in events[0]["jobs"])==n
+    saved=continuity.inspect(tmp_path,"pipeline",cfg)
+    assert saved["inflight"]+saved["checked"]==n and saved["checked"]==loops
+    assert saved["inflight"]==partial["supply"]["reserved"]
+    assert all(lane["inflight"]==17 for lane in saved["lanes"])
+    def restore_check(item):
+        # Signed preview URLs are transient. Refreshing a URL cannot re-run 03.
+        return fake_check(item)
+    result=execute(dict(cfg,resume="pipeline"),args[0],Pipeline,forbidden,restore_check,args[-1])
+    assert result["supply"]["reserved"]==0 and len(result["records"])==n
+    assert pages==initial==frames==Counter(range(1,n+1))
+    assert len({r["uid"] for r in result["records"]})==n
 
 def test_limits_and_target():
     assert parse(["吊环","--total-hours","100"])["total_seconds"]==360000

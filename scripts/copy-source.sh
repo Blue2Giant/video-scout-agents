@@ -7,7 +7,7 @@ files=(
     .gitignore README.md INSTALL.md SECURITY.md CONTRIBUTING.md setup-cli.sh make-package.sh install.sh run 启动寻源.command
     requirements.lock searx.yml scripts/check_release.py scripts/copy-source.sh scripts/package.json scripts/package-lock.json
     static/studio.html static/dashboard.html static/flow.html static/campaign.html
-    docs/guide.md docs/reviews.md docs/assets/banner.png docs/assets/pipeline.png docs/assets/dashboard.png docs/assets/dashboard.gif docs/assets/agent-loop.gif
+    docs/guide.md docs/reviews.md docs/codex-enterprise.md docs/assets/banner.png docs/assets/pipeline.png docs/assets/dashboard.png docs/assets/dashboard.gif docs/assets/agent-loop.gif
     src/agents.py
     src/archived.py
     src/audit_memory.py
@@ -16,6 +16,7 @@ files=(
     src/campaign.py
     src/capacity.py
     src/cli_config.py
+    src/codex_provider.py
     src/continuity.py
     src/control.py
     src/coordinator.py

@@ -2,6 +2,8 @@
 from urllib.parse import urlsplit, parse_qsl, urlencode, urlunsplit
 import base64, io, math, json
 import requests
+from concurrent.futures import ThreadPoolExecutor
+from threading import BoundedSemaphore
 from PIL import Image, ImageOps, ImageStat
 
 UA="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
@@ -56,6 +58,21 @@ def timeline(meta,duration,ref):
                 if k*interval/1000<duration]
     raise ValueError("未提供带时间信息的预览")
 
+_sheets=BoundedSemaphore(4)
+
+def _tiles(group,ref):
+    url,choices=group
+    with _sheets:
+        try:img=read(url,ref)
+        except Exception:return []
+        tiles=[]
+        for sec,_,pos,cols,w,h in choices:
+            left,top=pos%cols*w,pos//cols*h
+            if left+w>img.width or top+h>img.height or w<80 or h<40:continue
+            frame=img.crop((left,top,left+w,top+h)).convert("RGB")
+            if ImageStat.Stat(frame.convert("L")).stddev[0]>=7:tiles.append((sec,frame))
+        return tiles
+
 def sample(row):
     meta=row.get("_preview")
     if not meta:return [],"原页没有可用的时间轴预览"
@@ -64,19 +81,15 @@ def sample(row):
         if not timeline_rows:return [],"时间轴为空"
         targets=[.1,.25,.4,.6,.75,.9]
         choices=sorted(set(min(timeline_rows,key=lambda x:abs(x[0]-t*row["seconds"])) for t in targets))
+        groups={}
+        for cell in choices:groups.setdefault(cell[1],[]).append(cell)
+        # Bound total network and decode concurrency across all lanes. Return
+        # only small crops. A missing sheet must not reorder other samples.
         frames=[]
-        last=None
-        for sec,url,pos,cols,w,h in choices:
-            if last!=url:
-                last=url
-                try:img=read(url,row["url"])
-                except Exception:img=None
-            if img is None:continue
-            left,top=pos%cols*w,pos//cols*h
-            if left+w>img.width or top+h>img.height or w<80 or h<40:continue
-            frame=img.crop((left,top,left+w,top+h)).convert("RGB")
-            if ImageStat.Stat(frame.convert("L")).stddev[0]<7:continue
-            if not frames or frames[-1][0]!=sec:frames.append((sec,frame))
+        with ThreadPoolExecutor(min(len(groups),3)) as pool:
+            chunks=pool.map(lambda group:_tiles(group,row["url"]),groups.items())
+            for sec,frame in sorted((cell for chunk in chunks for cell in chunk),key=lambda x:x[0]):
+                if not frames or frames[-1][0]!=sec:frames.append((sec,frame))
         if len(frames)<3 or frames[-1][0]-frames[0][0]<row["seconds"]*.45:
             return [],"预览不足三帧或时间覆盖不足"
         return frames,"B站时间轴" if meta["kind"]=="bili" else "YouTube 时间轴"
