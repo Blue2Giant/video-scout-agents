@@ -112,8 +112,8 @@ def test_single_remaining_budget(tmp_path):
     assert meter.snapshot()["reserved"]==0
     db.close()
 
-@pytest.mark.parametrize("loops",[1,4,8])
-def test_shared_pipeline_full_overlap_pause_and_recover(tmp_path,monkeypatch,loops):
+@pytest.mark.parametrize("loops,borrow",[(1,False),(4,False),(4,True),(8,False)])
+def test_shared_pipeline_full_overlap_pause_and_recover(tmp_path,monkeypatch,loops,borrow):
     import scout,continuity
     from memory import Memory
     from collections import Counter
@@ -129,7 +129,9 @@ def test_shared_pipeline_full_overlap_pause_and_recover(tmp_path,monkeypatch,loo
     stock.db.close()
     stop=threading.Event()
     ready=threading.Event()
-    first=threading.Barrier(loops,timeout=8)
+    # In one case the first lane can finish its initial review before any
+    # other lane. Keep its borrowed slots occupied until the pause.
+    borrowed=threading.Event()
     pages,initial,frames=Counter(),Counter(),Counter()
     lane_pages,lane_batches=Counter(),Counter()
     events=[]
@@ -151,7 +153,7 @@ def test_shared_pipeline_full_overlap_pause_and_recover(tmp_path,monkeypatch,loo
                 lane_batches[current_loop.get()]+=1
                 block=lane_batches[current_loop.get()]>1
             if block:assert ready.wait(8)
-            else:first.wait()
+            elif borrow and current_loop.get()!=1:assert borrowed.wait(8)
             return super().decide(name,data)
     def inspect(cfg,team,index,row,*args):
         assert row.get("initial")=="yes"
@@ -163,7 +165,9 @@ def test_shared_pipeline_full_overlap_pause_and_recover(tmp_path,monkeypatch,loo
         workers=event["stage_workers"]
         assert set(workers)=={"link","review","visual"}
         assert all(0<=w["active"]<=w["limit"]==loops for w in workers.values())
-        if all(w["active"]==loops for w in workers.values()):
+        if workers["visual"]["active"]==loops:borrowed.set()
+        if (not events and sum(j["count"] for j in event["jobs"])==n
+                and all(w["active"]==loops for w in workers.values())):
             events.append(event)
             stop.set()
             ready.set()
@@ -175,7 +179,17 @@ def test_shared_pipeline_full_overlap_pause_and_recover(tmp_path,monkeypatch,loo
     saved=continuity.inspect(tmp_path,"pipeline",cfg)
     assert saved["inflight"]+saved["checked"]==n and saved["checked"]==loops
     assert saved["inflight"]==partial["supply"]["reserved"]
-    assert all(lane["inflight"]==17 for lane in saved["lanes"])
+    # A busy worker belongs to the candidate's lane. No fixed 1:1 mapping
+    # exists between visual workers and lanes, even at full occupancy.
+    peak={j["loop"]:j for j in events[0]["jobs"]}
+    assert set(peak)==set(range(1,loops+1))
+    assert sum(j["visual"] for j in peak.values())==loops
+    if borrow:assert peak[1]["visual"]==loops
+    for lane in saved["lanes"]:
+        expected=peak[lane["loop"]]
+        assert expected["count"]==18
+        assert lane["checked"]==expected["visual"]
+        assert lane["inflight"]==expected["count"]-lane["checked"]
     def restore_check(item):
         # Signed preview URLs are transient. Refreshing a URL cannot re-run 03.
         return fake_check(item)
