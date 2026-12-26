@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1440" height="732" viewBox="0 0 1440 732" role="img" aria-labelledby="title desc">
+  <title id="title">Video Scout 严格复审流程</title>
+  <desc id="desc">确认目标与历史清单后，由全局规划分配并行检索词。候选去重后检查原页，经过元信息初审、视觉指纹查重和独立画面复审，入选结果分阶段导出。需要补搜时，分支反馈回到规划。全程记录预算与断点。</desc>
+  <defs>
+    <style>
+      text{font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif;fill:#0b2b40}
+      .title{font-weight:700;font-size:32px;letter-spacing:1px}
+      .note{font-weight:500;font-size:22px;fill:#3e6072}
+      .label{font-weight:700;font-size:28px}
+      .num{font-family:Menlo,Consolas,monospace;font-size:21px;font-weight:700;fill:#007062;text-anchor:middle}
+      .body{font-weight:500;font-size:23px;fill:#35576b}
+      .edge{stroke:#537586;stroke-linejoin:round;stroke-width:3;fill:none}
+      .card{fill:#fff;stroke:#c7dadd;stroke-width:2}
+      .route{font-weight:600;font-size:23px}
+      .badge{font-family:Menlo,Consolas,monospace;font-size:21px;text-anchor:middle;font-weight:700}
+      .panel{font-weight:600;font-size:24px;fill:#f6fffc}
+      .detail{font-weight:500;font-size:22px;fill:#c2dce4}
+    </style>
+    <g id="box">
+      <rect width="276" height="177" rx="18" class="card"/>
+      <rect x="22" y="23" width="42" height="36" rx="10" fill="#dcf7ed"/>
+    </g>
+    <path id="arrow" d="M-11-8L2 0-11 8Z" fill="#537586"/>
+    <g id="next">
+      <path d="M0 0H48" class="edge"/>
+      <use xlink:href="#arrow" x="54"/>
+    </g>
+  </defs>
+
+  <rect x="1" y="1" width="1438" height="730" rx="24" fill="#f2f8f8" stroke="#c7dadd" stroke-width="2"/>
+  <text x="68" y="59" class="title">严格复审流程</text>
+  <text x="1372" y="57" text-anchor="end" class="note">以游泳视频寻源为例 · 分支数可配置</text>
+
+  <!-- First row: planning, search and shared queue -->
+  <g transform="translate(68 93)">
+    <use xlink:href="#box"/>
+    <text x="43" y="49" class="num">01</text>
+    <text x="78" y="51" class="label">确认需求</text>
+    <text x="23" y="101" class="body">设定主题、时长和预算</text>
+    <text x="23" y="139" class="body">按需导入历史清单</text>
+  </g>
+  <use xlink:href="#next" transform="translate(350 181)"/>
+  <g transform="translate(411 93)">
+    <rect width="276" height="177" rx="18" fill="#0b3d4a"/>
+    <rect x="22" y="23" width="42" height="36" rx="10" fill="#63f2c4"/>
+    <text x="43" y="49" class="num" style="fill:#0b3d4a">02</text>
+    <text x="78" y="51" class="label" style="fill:#fff">全局规划</text>
+    <text x="23" y="101" class="body" style="fill:#d8f3ed">回顾历史检索记录</text>
+    <text x="23" y="139" class="body" style="fill:#d8f3ed">分配各分支检索词</text>
+  </g>
+  <g fill="none" stroke-width="3">
+    <path d="M689 181H705Q718 181 718 161V138Q718 115 738 115H1084" stroke="#c28327"/>
+    <path d="M689 181H1084" stroke="#078775"/>
+    <path d="M689 181H705Q718 181 718 201V224Q718 247 738 247H1084" stroke="#5387bc"/>
+    <circle cx="699" cy="181" r="6" fill="#0b3d4a"/>
+  </g>
+  <g transform="translate(755 90)">
+    <rect width="278" height="50" rx="14" fill="#fff0d8" stroke="#e6be7e" stroke-width="1.5"/>
+    <text x="34" y="32" class="badge" style="fill:#855016">A</text>
+    <text x="69" y="33" class="route" style="fill:#754209">检索蛙泳视频</text>
+    <path d="M317 17L330 25 317 33Z" fill="#c28327"/>
+    <g transform="translate(0 66)">
+      <rect width="278" height="50" rx="14" fill="#d6f6eb" stroke="#75cab6" stroke-width="1.5"/>
+      <text x="34" y="32" class="badge" style="fill:#046957">B</text>
+      <text x="69" y="33" class="route" style="fill:#046957">检索蝶泳视频</text>
+      <path d="M317 17L330 25 317 33Z" fill="#078775"/>
+    </g>
+    <g transform="translate(0 132)">
+      <rect width="278" height="50" rx="14" fill="#deedfe" stroke="#9abbe1" stroke-width="1.5"/>
+      <text x="34" y="32" class="badge" style="fill:#285687">C</text>
+      <text x="69" y="33" class="route" style="fill:#285687">检索仰泳视频</text>
+      <path d="M317 17L330 25 317 33Z" fill="#5387bc"/>
+    </g>
+  </g>
+  <g transform="translate(1097 93)">
+    <use xlink:href="#box"/>
+    <text x="43" y="49" class="num">03</text>
+    <text x="78" y="51" class="label">共享候选队列</text>
+    <text x="23" y="101" class="body">按视频 ID 去重</text>
+    <text x="23" y="139" class="body">核对原页、平台和时长</text>
+  </g>
+  <path d="M1235 278V348" class="edge"/>
+  <use xlink:href="#arrow" transform="translate(1235 352) rotate(90)"/>
+
+  <!-- Feed eligible candidates through the two independent reviews -->
+  <g transform="translate(1097 364)">
+    <use xlink:href="#box"/>
+    <text x="43" y="49" class="num">04</text>
+    <text x="78" y="51" class="label">元信息初审</text>
+    <text x="23" y="101" class="body">批量核对标题与简介</text>
+    <text x="23" y="139" class="body">排除明显无关的候选</text>
+  </g>
+  <use xlink:href="#next" transform="translate(1090 452) rotate(180)"/>
+  <g transform="translate(754 364)">
+    <use xlink:href="#box"/>
+    <text x="43" y="49" class="num">05</text>
+    <text x="78" y="51" class="label">画面查重</text>
+    <text x="23" y="101" class="body">在本地比对视觉指纹</text>
+    <text x="23" y="139" class="body">存疑时交给仲裁模型</text>
+  </g>
+  <use xlink:href="#next" transform="translate(747 452) rotate(180)"/>
+  <g transform="translate(411 364)">
+    <use xlink:href="#box"/>
+    <text x="43" y="49" class="num">06</text>
+    <text x="78" y="51" class="label">画面复审</text>
+    <text x="23" y="101" class="body">独立检查预览画面</text>
+    <text x="23" y="139" class="body">记录命中时间点</text>
+  </g>
+  <use xlink:href="#next" transform="translate(404 452) rotate(180)"/>
+  <g transform="translate(68 364)">
+    <rect width="276" height="177" rx="18" fill="#d5f8ec" stroke="#67bfab" stroke-width="2"/>
+    <rect x="22" y="23" width="42" height="36" rx="10" fill="#007968"/>
+    <text x="43" y="49" class="num" style="fill:#fff">07</text>
+    <text x="78" y="51" class="label">入选与导出</text>
+    <text x="23" y="101" class="body" style="fill:#154b4b">累计入选条数和时长</text>
+    <text x="23" y="139" class="body" style="fill:#154b4b">更新 CSV 和 Excel</text>
+  </g>
+
+  <!-- Feedback can lead to a new set of keywords or use the existing queue -->
+  <path d="M206 356V338Q206 317 227 317H528Q549 317 549 296V285" fill="none" stroke="#007968" stroke-width="3" stroke-dasharray="7 5"/>
+  <path d="M541 289L549 276 557 289Z" fill="#007968"/>
+  <text x="581" y="325" class="note" style="fill:#006856">下一轮可换词补搜，也可继续核验队列中的候选</text>
+
+  <!-- Cross-cutting services -->
+  <rect x="32" y="580" width="1376" height="120" rx="20" fill="#0a2739"/>
+  <path d="M493 605V675M951 605V675" stroke="#345566" stroke-width="2"/>
+  <g stroke="#63f2c4" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <g transform="translate(79 619)">
+      <rect width="46" height="38" rx="6"/>
+      <path d="M9 23H16L21 12 27 28 33 18H38"/>
+    </g>
+    <g transform="translate(539 619)">
+      <path d="M3 38H45M8 30V19M22 30V4M36 30V12" stroke-width="5"/>
+    </g>
+    <g transform="translate(998 619)">
+      <path d="M6 16A19 19 0 1 1 6 30M6 4V16H18"/>
+      <path d="M25 11V23L32 28"/>
+    </g>
+  </g>
+  <text x="150" y="631" class="panel">实时看板</text>
+  <text x="150" y="670" class="detail">查看各分支进度和入选时长</text>
+  <text x="610" y="631" class="panel">用量账本</text>
+  <text x="610" y="670" class="detail">统计各分支的 Token 和费用</text>
+  <text x="1069" y="631" class="panel">断点续跑</text>
+  <text x="1069" y="670" class="detail">保留任务进度和已结算用量</text>
+</svg>

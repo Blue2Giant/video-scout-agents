@@ -1,0 +1,26 @@
+name: 改进建议
+description: 说明你想完成的任务，以及怎么判断改动有用。
+title: "[建议] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请使用虚构主题和模拟数据。不要提交内部域名、账户信息、任务库或私有表格。
+  - type: textarea
+    id: need
+    attributes:
+      label: 你希望完成什么任务？
+      description: 简述使用场景、当前步骤和卡住的地方。
+    validations:
+      required: true
+  - type: textarea
+    id: success
+    attributes:
+      label: 怎样验证改动有效？
+      description: 可以给出一组模拟输入和期望结果，或说明希望保留的质量、耗时及预算边界。
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 已试过的办法（可选）

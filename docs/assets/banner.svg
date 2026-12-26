@@ -1,0 +1,132 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1440" height="432" viewBox="0 0 1440 432" role="img" aria-labelledby="title desc">
+  <title id="title">Video Scout · Multi-agent video search</title>
+  <desc id="desc">Three parallel search paths converge on a film frame showing a sunset in the mountains. Find, verify and export video links with timestamps.</desc>
+  <defs>
+    <linearGradient id="ink" x1="0" x2="1" y1="0" y2=".3">
+      <stop stop-color="#0a2032"/><stop offset=".6" stop-color="#0a2739"/><stop offset="1" stop-color="#0a3844"/>
+    </linearGradient>
+    <pattern id="stars" width="26" height="26" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1.25" fill="#c9ffff" opacity=".2"/>
+    </pattern>
+    <linearGradient id="fade">
+      <stop stop-color="#fff" stop-opacity="0"/><stop offset=".42" stop-color="#fff"/>
+    </linearGradient>
+    <mask id="veil"><rect x="530" width="910" height="432" fill="url(#fade)"/></mask>
+    <linearGradient id="sky" x1="0" x2="0" y1="0" y2="1">
+      <stop stop-color="#4db9ba"/><stop offset=".38" stop-color="#98e2c8"/><stop offset=".68" stop-color="#ffe6af"/><stop offset="1" stop-color="#ffc286"/>
+    </linearGradient>
+    <linearGradient id="water" x1="0" x2="0" y1="0" y2="1">
+      <stop stop-color="#91dac6"/><stop offset=".42" stop-color="#50bfba"/><stop offset="1" stop-color="#156677"/>
+    </linearGradient>
+    <linearGradient id="sun" x1="0" x2="0" y1="0" y2="1">
+      <stop stop-color="#ffe591"/><stop offset="1" stop-color="#ff9156"/>
+    </linearGradient>
+    <pattern id="film" x="3" y="0" width="27" height="15" patternUnits="userSpaceOnUse">
+      <rect x="4" y="2" width="15" height="10" rx="2.5" fill="#407179"/>
+    </pattern>
+    <g id="spruce">
+      <path d="M0 0l-5 18 2-1-6 11 4-1-8 13 5-1-9 13 7-2-11 15 17-3 3 12h3l1-11 18 3-11-15 7 2-9-15 6 1-9-13 5 2-7-11 2 1Z"/>
+    </g>
+    <g id="bird">
+      <path d="M0 0q6 0 11 5 4-7 12-8-7 3-11 12Q5 2 0 0Z"/>
+    </g>
+    <clipPath id="scene"><rect width="388" height="222" rx="6"/></clipPath>
+    <path id="cross" d="M-8 0H8M0-8V8"/>
+  </defs>
+
+  <rect width="1440" height="432" rx="24" fill="url(#ink)"/>
+  <g mask="url(#veil)">
+    <rect width="1440" height="432" rx="24" fill="url(#stars)"/>
+    <g fill="none" stroke="#77decd" stroke-opacity=".18" stroke-width="1.4" transform="translate(1124 216)">
+      <circle r="237"/><circle r="272" stroke-dasharray="2 8" stroke-width="3"/><circle r="290"/>
+      <path d="M-365 0H316M0-216V216"/>
+      <g stroke-opacity=".6" stroke-width="2">
+        <use xlink:href="#cross" x="-235" y="-170"/><use xlink:href="#cross" x="235" y="-170"/>
+        <use xlink:href="#cross" x="-235" y="170"/><use xlink:href="#cross" x="235" y="170"/>
+      </g>
+    </g>
+  </g>
+
+  <!-- Play button and search lens -->
+  <g transform="translate(61 56) scale(.59)">
+    <g fill="none" stroke="#63f2c4" stroke-width="10" stroke-linecap="round">
+      <circle cx="57" cy="55" r="34"/><path d="M82 80l24 24" stroke-width="13"/>
+    </g>
+    <path d="M47 40Q47 36 51 38L76 53Q79 55 76 57L51 72Q47 74 47 70Z" fill="#f7fcfa"/>
+  </g>
+  <text x="149" y="100" font-family="Menlo, Consolas, monospace" font-weight="bold" font-size="20" letter-spacing="3.2" fill="#94e5d8">MULTI-AGENT VIDEO SEARCH</text>
+  <g font-family="Avenir Next, Segoe UI, Arial, sans-serif">
+    <text x="68" y="244" font-size="102" font-weight="700" letter-spacing="-2.5" fill="#f6fffc">Video <tspan fill="#63f2c4">Scout</tspan></text>
+    <text x="74" y="324" font-size="30" font-weight="500" letter-spacing="-.65" fill="#cee2e9">Find verified links and scene timestamps.</text>
+  </g>
+
+  <!-- Search branches -->
+  <g fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M710 216H734C787 216 764 112 812 112H935" stroke="#ffc172"/>
+    <path d="M710 216H935" stroke="#63f2c4"/>
+    <path d="M710 216H734C787 216 764 320 812 320H935" stroke="#81baff"/>
+    <g fill="#0a2939" stroke-width="4">
+      <circle cx="714" cy="216" r="13" stroke="#63f2c4"/>
+      <circle cx="821" cy="112" r="8" stroke="#ffc172"/>
+      <circle cx="821" cy="216" r="8" stroke="#63f2c4"/>
+      <circle cx="821" cy="320" r="8" stroke="#81baff"/>
+    </g>
+    <circle cx="714" cy="216" r="5" fill="#63f2c4"/>
+  </g>
+
+  <!-- A single illustrated frame at the end of three search paths -->
+  <g transform="translate(930 105)">
+    <rect x="-19" y="-31" width="426" height="284" rx="17" fill="#051b28" stroke="#58898b" stroke-width="1.5"/>
+    <rect y="-24" width="388" height="15" fill="url(#film)"/>
+    <rect y="231" width="388" height="15" fill="url(#film)"/>
+    <g clip-path="url(#scene)">
+      <rect width="388" height="222" fill="url(#sky)"/>
+      <circle cx="269" cy="76" r="43" fill="url(#sun)"/>
+      <g fill="#eaffdf" fill-opacity=".52">
+        <path d="M-10 30H52L68 34H128L158 38H91L82 41H-10Z"/>
+        <path d="M390 34H374L360 38H333L305 42H364L378 45H390Z"/>
+        <path d="M375 55H332L317 58H276L262 61H360Z"/>
+        <path d="M132 74H181L195 71H225L255 75H221L208 78H163Z"/>
+      </g>
+      <g fill="#184d58">
+        <use xlink:href="#bird" transform="translate(158 39) rotate(-10) scale(.86)"/>
+        <use xlink:href="#bird" transform="translate(188 51) rotate(6) scale(.61)"/>
+        <use xlink:href="#bird" transform="translate(192 27) rotate(-14) scale(.51)"/>
+      </g>
+      <path d="M0 97L30 72 53 84 99 43 113 55 120 53 155 83 175 81 190 89 203 87 240 108 282 83 293 89 323 68 339 79 375 61 388 67V152H0Z" fill="#6daf9d"/>
+      <path d="M99 43L87 72 110 62 136 79 126 64 155 83 120 53 113 55Z" fill="#d7f4d4"/>
+      <path d="M323 68L316 79 325 76 342 87 339 79Z" fill="#d7f4d4"/>
+      <path d="M0 102L25 87 37 93 66 83 84 102 117 87 153 103 174 97 210 117 253 102 273 110 303 88 344 107 388 90V151H0Z" fill="#3b938b"/>
+      <path d="M388 68L359 83 352 96 336 92 326 101 302 109 289 122 261 133 237 145H388Z" fill="#186778"/>
+      <path d="M0 61L39 77 51 97 79 108 96 101 132 117 161 119 185 134 213 144H0Z" fill="#16586c"/>
+      <rect y="144" width="388" height="78" fill="url(#water)"/>
+      <path d="M199 147h61l-34 3h-31Zm-31 9h57l22 3h-68Zm41 10h69l-11 2h-58Zm-22 5h34l19 2h-53Zm33 9h42l-11 3h-39Zm-30 9h45l-16 3h-40Z" fill="#ffe29f"/>
+      <path d="M52 161H162M141 166H87M100 183H167M287 156H358M266 174H321M130 202H250" stroke="#beefcf" stroke-width="2" opacity=".61"/>
+      <g fill="#0f4657">
+        <path d="M388 100L336 125 318 130 307 140 261 148 295 152 352 151 375 165H388Z"/>
+        <use xlink:href="#spruce" transform="translate(330 109) scale(.51)"/>
+        <use xlink:href="#spruce" transform="translate(342 97) scale(.62)"/>
+        <use xlink:href="#spruce" transform="translate(350 88) scale(.76)"/>
+        <use xlink:href="#spruce" transform="translate(365 93) scale(.67)"/>
+        <use xlink:href="#spruce" transform="translate(319 115) scale(.45)"/>
+        <use xlink:href="#spruce" transform="translate(299 129) scale(.29)"/>
+        <path d="M0 96L60 121 112 140 147 145 173 151 22 160 0 156Z"/>
+      </g>
+      <g fill="#082d40">
+        <use xlink:href="#spruce" transform="translate(9 49) scale(1.93)"/>
+        <use xlink:href="#spruce" transform="translate(38 83) scale(1.55)"/>
+        <use xlink:href="#spruce" transform="translate(67 112) scale(1.23)"/>
+        <use xlink:href="#spruce" transform="translate(84 132) scale(.87)"/>
+        <use xlink:href="#spruce" transform="translate(101 144) scale(.68)"/>
+        <use xlink:href="#spruce" transform="translate(123 158) scale(.52)"/>
+        <path d="M0 131L47 169 91 176 136 187 160 193 132 198 83 202 123 214 158 219 177 224H0Z"/>
+        <use xlink:href="#spruce" transform="translate(380 101) scale(1.61)"/>
+        <use xlink:href="#spruce" transform="translate(355 126) scale(1.24)"/>
+        <use xlink:href="#spruce" transform="translate(331 150) scale(1.02)"/>
+        <use xlink:href="#spruce" transform="translate(309 158) scale(.82)"/>
+        <path d="M388 153L353 184 311 193 291 205 255 214 244 222H388Z"/>
+      </g>
+    </g>
+    <path d="M-27 10V-18Q-27-39-6-39H21M367-39H395Q415-39 415-18V10M415 212V240Q415 261 395 261H367M21 261H-6Q-27 261-27 240V212" fill="none" stroke="#63f2c4" stroke-width="5" stroke-linecap="round"/>
+  </g>
+</svg>

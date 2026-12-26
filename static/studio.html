@@ -1,0 +1,987 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Video Scout · 新建寻源任务</title>
+<style>
+:root{--paper:#f3f7f9;--ink:#112c40;--soft:#546e7d;--teal:#00796d;--mint:#e3f6f0;--line:#d7e3e9;--white:#fff;--blue:#285a92;--tip:#edf5fd;--warning:#8d4c0a;--amber:#fff3df;color-scheme:light}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--paper);margin:0;font-variant-numeric:tabular-nums}
+header{background:white;border-bottom:1px solid var(--line)}
+.bar,.brand,.row,.actions,.examples,.switch,.tools,.titleRow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.bar{max-width:1400px;padding:14px 34px;margin:auto;gap:18px}
+.brand{font-size:19px;letter-spacing:-.6px;font-weight:740}
+.spacer{flex:1}
+a{color:var(--teal);text-decoration:none;font-weight:550}
+a:hover{text-decoration:underline}
+p,h1,h2,h3{margin:0}
+input,textarea,button,select{font:inherit;color:inherit}
+input,textarea,select{background:var(--white);width:100%;border:1px solid var(--line);border-radius:9px;padding:9px 11px;line-height:1.5;min-width:0}
+textarea{resize:vertical;display:block}
+button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;background:white;border:1px solid var(--line);border-radius:9px;padding:8px 15px;font-weight:560;white-space:nowrap}
+button:hover:enabled{border-color:var(--teal);color:var(--teal)}
+button:disabled{opacity:.5;cursor:default}
+.primary,.primary:hover:enabled{background:var(--teal);color:white;border-color:var(--teal);padding:11px 22px;font-size:15px}
+.primary:hover:enabled{background:#005d53}
+:focus-visible{outline:3px solid #599de1;outline-offset:2px}
+:disabled:not(button){background:#f0f4f6;color:var(--soft)}
+.muted,small,footer{color:var(--soft);font-size:13px;font-weight:400}
+#model{overflow-wrap:anywhere}
+main{width:min(100% - 40px,992px);margin:clamp(28px,6vh,72px) auto 26px}
+h1{font-size:clamp(25px,3vw,34px);letter-spacing:-.03em;font-weight:660;margin:0 0 3px}
+h2{font-size:18px;letter-spacing:-.02em;font-weight:640}
+.titleRow{margin-bottom:22px;justify-content:space-between}
+.tag{font-weight:530;font-size:12px;padding:4px 10px;color:var(--teal);background:var(--mint);border-radius:6px}
+.box{background:white;border:1px solid var(--line);border-radius:17px;padding:23px 26px;box-shadow:0 4px 12px #213f5510;margin-bottom:22px}
+#prompt{font-size:18px;padding:12px 2px;border:0;border-radius:4px;line-height:1.8;min-height:128px;resize:vertical}
+#prompt:focus{outline:none}
+#entry:focus-within{border-color:#52a599;box-shadow:0 0 0 3px #0087740b,0 8px 24px #213f550a}
+#prompt::placeholder{color:#708693}
+.actions{border-top:1px solid #eaf0f4;padding-top:16px;justify-content:space-between}
+.examples{gap:9px;margin:0 0 16px}
+.examples button,#demo{border-color:transparent;background:#eaf1f5;font-size:13px;padding:6px 12px;color:#38596e}
+#demo{background:var(--mint);color:var(--teal);padding:8px 13px}
+.examples button:hover:enabled,#demo:hover:enabled{background:#d9ede8}
+.alert{border-radius:10px;margin:12px 0;line-height:1.6;padding:11px 14px;background:var(--amber);color:var(--warning);font-size:13px;overflow-wrap:anywhere}
+.alert a{margin-left:12px}
+#active,.note{display:flex;align-items:center;gap:12px;border-radius:11px;background:var(--tip);padding:12px 15px;color:var(--blue);flex-wrap:wrap;margin-bottom:18px}
+#active{margin-top:16px}
+#active strong{font-size:17px}
+#active a{margin-left:auto}
+#active em{font-style:normal;font-size:13px}
+.note{font-size:13px;margin-top:12px}
+#resumeInfo{overflow-wrap:anywhere}
+#resumeSpot{margin:0 0 24px;background:var(--mint);padding:14px 17px;border-radius:12px;gap:12px}
+#resumeSpot>div{min-width:min(245px,100%);flex:1;overflow-wrap:anywhere}
+#resumeSpot strong{font-size:15px;color:#00665b}
+#resumeSpot p{font-size:13px;margin-top:3px;line-height:1.5}
+#resumeSpot .primary{padding:8px 15px;font-size:14px}
+#resumeSpot a{white-space:nowrap}
+.choice{display:flex;align-items:flex-start;gap:8px;margin:7px 0;font-size:14px;cursor:pointer}
+.choice input{flex:none;margin:3px 0}
+#resumeGroup{padding-top:6px;margin-top:9px;border-top:1px solid #d3e3f4}
+#missingSource,#retryWarning{margin:0}
+.row{justify-content:space-between}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 16px;margin:17px 0}
+label{display:grid;gap:5px;font-weight:530;font-size:13px;min-width:0}
+label input,label select,label textarea{font-size:14px;font-weight:400}
+.wide{grid-column:span 2}
+.all{grid-column:1/-1}
+details{border-top:1px solid #e6edf2;padding:13px 0}
+summary{cursor:pointer;font-weight:580}
+summary span{margin-left:10px;font-weight:400;color:var(--soft);font-size:13px}
+.switch{min-height:40px;gap:8px}
+.switch label{display:flex;gap:6px;align-items:center;background:#f1f6f9;font-weight:490;padding:7px 11px;border-radius:8px;cursor:pointer}
+.switch label:has(:checked){background:var(--mint);color:var(--teal)}
+input[type=checkbox]{width:16px;height:16px;accent-color:var(--teal);margin:0}
+#original{margin-top:10px;overflow-wrap:anywhere;white-space:pre-wrap}
+#notice{position:sticky;bottom:15px;z-index:2;box-shadow:0 3px 9px #172b3c1a}
+#preview{margin:6px 0 16px;padding:12px 14px;background:#f2f7f9;border-radius:10px;color:#395568;font-size:13px}
+#bounds{color:var(--warning);margin-top:3px}
+#groupBudget{padding-top:5px;color:var(--ink);font-weight:560}
+#indexBox{padding-block:18px}
+#indexBox p{margin-top:4px}
+#indexBox .upload{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:13px}
+.filePick{position:relative;display:flex;align-items:center;justify-content:center;background:white;color:var(--teal);font-weight:550;cursor:pointer;border:1px solid #83b9b3;border-radius:9px;padding:8px 15px;font-size:14px}
+.filePick:hover,.filePick:focus-within{background:var(--mint);outline:2px solid #83b9b3;outline-offset:1px}
+.filePick input{position:absolute;inset:0;height:100%;opacity:0;cursor:pointer}
+#indexNames,#indexState,#mount{overflow-wrap:anywhere}
+#indexNames{margin-top:9px;font-weight:550}
+#indexGo{border-color:#83b9b3;color:var(--teal)}
+#indexState{color:var(--teal);font-size:13px;margin-top:9px}
+#indexState[data-error=true],#mount[data-error=true]{color:var(--warning);background:var(--amber);padding:12px 15px;border-radius:10px}
+#indexState[data-previous=true]{color:var(--soft)}
+#mount{background:var(--mint);color:#00665b;border-radius:12px;padding:13px 16px;margin:14px 0}
+#mount p{font-size:13px;margin-top:4px}
+#mount button{padding:5px 10px;font-size:13px}
+#mountNames,#mountStrategy{font-weight:550}
+#mountStats{color:var(--ink)}
+#indexStats{margin:10px 0;padding:12px 15px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 18px;border-radius:10px;background:#f1f7f8}
+#indexStats dt{font-size:12px;color:var(--soft)}
+#indexStats dd{margin:0;color:var(--ink);font-size:17px;font-weight:640;overflow-wrap:anywhere}
+#indexBox details{font-size:13px;margin-top:10px;padding:10px 0 0}
+#indexBox table{width:100%;border-collapse:collapse;margin-top:6px}
+#indexBox th,#indexBox td{text-align:right;padding:5px 8px;border-bottom:1px solid #eaf0f4}
+#indexBox tr>:first-child{text-align:left;overflow-wrap:anywhere;width:60%}
+#indexBox th{font-size:12px;color:var(--soft);font-weight:530}
+#indexSheets{max-height:260px;overflow:auto}
+#indexFlags,#perTopic{font-weight:560;color:var(--teal);font-size:13px}
+#perTopic{padding:9px 12px;border-radius:8px;background:var(--mint)}
+#uncappedNotice{margin:0}
+@media(max-width:670px){#indexStats{grid-template-columns:repeat(2,minmax(0,1fr))}#indexBox .upload button{flex-grow:1}}
+#history{margin-top:35px}
+#past{margin-top:9px}
+.job{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(106px,.88fr) minmax(108px,.83fr) auto;align-items:center;gap:12px;border-top:1px solid var(--line);padding:14px 2px}
+.job:first-child{border:0}
+.job strong{font-size:15px;display:block;overflow-wrap:anywhere}
+.job small{display:block;font-size:12px}
+.job .reason{grid-column:1/-1;color:var(--warning);font-size:13px;overflow-wrap:anywhere}
+.job .remaining{grid-column:1/-1;color:var(--blue);font-size:13px;overflow-wrap:anywhere}
+.job details{grid-column:1/-1;font-size:13px;border:0;padding:0;color:var(--teal)}
+.job table{width:100%;border-collapse:collapse;color:var(--ink);text-align:right;margin-top:8px}
+.job :is(td,th){padding:6px 10px;border-bottom:1px solid #e7eff1}
+.job :is(td,th):first-child{text-align:left}
+.job th{color:var(--soft);font-weight:500;background:#edf4f6}
+.tools{gap:8px;justify-content:flex-end}
+.tools button,.tools a{padding:6px 12px;font-size:13px}
+.tools button{color:var(--teal)}
+footer{padding-top:15px;margin:12px 0;border-top:1px solid var(--line)}
+@media(max-width:750px){.bar{padding:12px 18px;gap:10px}.bar #model{order:4;width:100%}.box{padding:18px}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.job{grid-template-columns:1fr 1fr;gap:12px}.job>div:first-child,.job>.tools{grid-column:span 2}.tools{justify-content:flex-start}#prompt{font-size:17px}.actions .primary{flex-grow:1}summary span{display:block;margin-left:16px}.titleRow{align-items:flex-start}#active{gap:6px}}
+@media(max-width:440px){main{width:calc(100% - 24px)}.box{padding:15px}.examples{gap:5px}.examples button{font-size:12px;padding:6px 8px}.brand{font-size:17px}.bar a{font-size:13px}.grid input{padding-inline:8px}.actions .muted{font-size:12px}#active a{margin:0}button{min-height:38px}}
+
+/* Resume has its own compact overview. Reuse the editing fields only on demand. */
+body.resuming main{width:min(100% - 32px,850px);margin:22px auto}
+body.resuming #active,body.resuming #demo,body.resuming #perTopic,body.resuming #groupBudget{display:none}
+body.resuming #edit,button.quiet{font-size:13px;color:var(--teal);border:none;background:transparent;padding:3px 0}
+body.resuming #heading{font-size:21px}
+body.resuming #original{display:none}
+body.resuming #limits,body.resuming #targets,body.resuming #sources,#loopDetails{padding:10px 0}
+body.resuming #preview{background:none;margin:0;padding:3px 0 10px}
+body.resuming #route{color:var(--soft)}
+body.resuming #route[data-error=true],#integrity[data-error=true],#extraState[data-warn=true],.fault{color:var(--warning)}
+body.resuming .actions{padding-top:12px}
+body.resuming #mount{margin:0 0 14px;padding:10px 12px}
+body.resuming #mountStats,body.resuming #mountTitle,body.resuming #mountRetry{display:none}
+body.resuming #mount[data-error=true] #mountRetry{display:inline-flex}
+body.resuming #mount .row{float:right;margin-left:4px}
+body.resuming #mount p{margin-top:0}
+body.resuming #mount::after{content:'';display:block;clear:both}
+#integrity{padding:14px 0;color:var(--soft)}
+#progressLine{margin:7px 0 3px;align-items:baseline}
+#progressLine strong{font-size:25px;letter-spacing:-.6px}
+#target,#gap,#extraState,#sessionMeta,#statusDetails,#resumeHint{color:var(--soft);font-size:13px}
+#runProgress{width:100%;height:7px;display:block;appearance:none;accent-color:var(--teal);background:#e6eff2;border:0;border-radius:6px;overflow:hidden}
+#runProgress::-webkit-progress-bar{background:#e6eff2}
+#runProgress::-webkit-progress-value{background:var(--teal);border-radius:6px}
+#sessionMeta{margin:7px 0 0;gap:3px 10px}
+#stopReason{color:var(--warning);font-size:13px;margin:4px 0 0}
+#resultSet,#sessions{border-top:1px solid #e6edf2;margin-top:13px;padding-top:13px}
+#resultTitle,#agentsTitle,#extraSource b{font-size:15px}
+#selectedState{margin-left:6px}
+#recordStats,#roleCards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px 8px;margin:10px 0}
+#recordStats{background:#f2f7f8;border-radius:10px;padding:11px 13px}
+#recordStats div,#roleCards div{display:flex;flex-direction:column;gap:1px}
+#recordStats strong{font-size:20px;line-height:1.25}
+#roleCards span,#roleCards em{font-size:12px;font-style:normal;overflow-wrap:anywhere}
+#roleCards span{color:var(--teal)}
+#roleCards b{font-size:13px}
+#extraSource{margin:12px 0;flex-wrap:nowrap}
+#resumePick{flex-shrink:0}
+#resumePick .filePick{padding:6px 12px}
+#loopDetails{border:0;color:var(--teal)}
+#loopScroll{overflow-x:auto;margin:8px 0}
+#loopScroll table{width:100%;border-collapse:collapse;font-size:13px;color:var(--ink);text-align:right}
+#loopScroll :is(th,td){padding:6px 9px;white-space:nowrap;border-bottom:1px solid #edf2f4}
+#loopScroll :is(th,td):nth-child(-n+2){text-align:left}
+#loopScroll th{background:#f2f7f8;color:var(--soft);font-weight:500}
+#resumeGroup{margin:0 0 12px;border-color:#e6edf2}
+#resumeGroup label{margin:4px 0}
+#resumeGroup input{margin-top:3px}
+#resumeHint{padding-left:24px}
+#targets:not(.fold){border:0;padding:0}
+#historyLabel{font-weight:580}
+@media(max-width:680px){
+ body.resuming main{width:calc(100% - 20px);margin:10px auto}
+ body.resuming .bar{padding:9px 14px}
+ #recordStats,#roleCards{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #progressLine{gap:0 10px}#extraSource{align-items:flex-start}
+ #recordStats strong{font-size:18px}
+ #targetSummary span,#loopDetails summary span{margin-left:4px;display:inline}
+ #roleCards{gap:10px}
+ body.resuming .actions{display:grid;grid-template-columns:1fr}
+ body.resuming .actions button{width:100%}
+ #resultTitle,#agentsTitle,#extraSource b{font-size:14px}
+}
+#intentHint{padding:12px 16px;background:var(--mint);border-radius:10px;color:#00665b;font-size:14px;margin:10px 0}
+.job .jobTag{display:inline-block;font-size:11px;padding:2px 7px;border-radius:6px;color:#506376;background:#edf3f6;margin:4px 0}
+.job .jobTag[data-life=running],.job .jobTag[data-life=completed]{color:#00796d;background:var(--mint)}
+.job .jobTag[data-life=paused],.job .jobTag[data-life=pausing],.job .jobTag[data-life=interrupted]{color:#93480e;background:var(--amber)}
+.tools a.openState{display:inline-block;border:1px solid #a1cfc6;border-radius:8px;background:white;font-weight:600}
+.tools button.pauseTask,button.pauseTask{color:#8a3d0a;border:1px solid #e6b383;background:#fff6ec;font-weight:600}
+#history .tools{max-width:420px;gap:5px}
+#history .tools>*{padding:6px 8px}
+#history .job{grid-template-columns:minmax(145px,1.3fr) minmax(100px,.75fr) minmax(110px,.85fr) minmax(225px,1.7fr)}
+#filterJobs{width:230px;font-size:13px;max-width:100%}
+body.resuming #historyLink{display:none}
+@media(max-width:800px){#history .job{grid-template-columns:1fr 1fr}#history .job>div:first-child,#history .job>.tools{grid-column:1/-1}#history .tools{max-width:100%;justify-content:flex-start}}
+</style>
+</head>
+<body>
+<header><div class="bar">
+<div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect width="32" height="32" rx="10" fill="#00796d"/><circle cx="14" cy="14" r="8.3" stroke="#fff" stroke-width="2"/><path d="M12.5 10.6v6.8l5.7-3.4z" fill="#fff"/><path d="m20 20 5.5 5.5" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>Video Scout</div>
+<span id="build" class="tag" hidden></span><span id="model" class="muted"></span><span class="spacer"></span>
+<a href="#history" id="historyLink">全部任务</a><a href="/campaign" id="campaignLink" hidden>多分类监控 →</a><a href="/flow" target="_blank" rel="noopener">查看流程图 ↗</a><button id="demo">▷　离线演示</button>
+</div></header>
+<main>
+<noscript>请启用 JavaScript。</noscript>
+<div id="active" hidden><em id="task"></em><strong id="total"></strong><em id="cost"></em><a id="monitorLink" href="/monitor">实时看板 →</a><button class="pauseTask" id="pauseLive" hidden>暂停并保存</button></div>
+<section id="editor">
+<aside class="row" id="resumeSpot" hidden aria-label="最近的未达标任务">
+<div><strong id="resumeTitle"></strong><p id="resumeSummary"></p></div>
+<a href="#history">查看全部任务</a><button type="button" class="primary" id="resumeRecent">查看断点并续跑 →</button>
+</aside>
+<div class="titleRow"><div><h1>你想找什么视频？</h1><p class="muted">描述主题、平台、时长和排除条件。开始前可以调整识别结果。</p></div></div>
+<div class="box" id="entry">
+<div class="row"><label for="prompt">寻源需求</label><small id="size">0 / 800</small></div>
+<textarea id="prompt" maxlength="800" rows="3" placeholder="例如，只在 YouTube 找 100 小时的男子体操吊环视频，每条至少 5 分钟。排除器材广告和混剪，开 4 个分支。"></textarea>
+<div class="examples"><small>试填</small><button>吊环 · 100 小时</button><button>游泳教学 · 多子类</button><button>山地自行车 · 20 条</button></div>
+<div class="actions"><span class="muted">本地识别，不消耗 Token　·　⌘ / Ctrl + Enter</span><button id="parse" class="primary">识别需求　→</button></div>
+</div>
+<section id="indexBox" class="box" aria-labelledby="indexTitle">
+<div class="row"><h2 id="indexTitle">本地排重清单</h2><span class="tag">只读预检 · 不消耗 Token</span></div>
+<p class="muted">可多选 XLSX、CSV 或 TSV。选好后自动预检全部工作表，通过后挂载到本页接下来新建或续跑的任务。预检不会启动寻源。</p>
+<div class="upload">
+<label class="filePick"><span id="pickLabel">选择本地清单</span><input type="file" multiple id="indexFiles" accept=".csv,.tsv,.xlsx"></label>
+<button id="indexGo" type="button" hidden>重新预检</button>
+<button id="indexRemove" type="button" hidden>撤下清单</button>
+</div>
+<div id="indexNames" hidden></div>
+<div id="indexState" role="status" aria-live="polite" hidden></div>
+<div id="indexResult" hidden>
+<dl id="indexStats"></dl>
+<p id="indexFlags"></p>
+<p class="muted">按视频 ID 排重，识别到作品时默认也按作品与别名排重。频道与播放列表不展开，整频道排除需在确认页单独勾选。</p>
+<details id="indexSheetList"><summary>工作表明细<span id="indexSheetCount"></span></summary>
+<div id="indexSheets"><table><thead><tr><th scope="col">工作表</th><th scope="col">读取行</th><th scope="col">数据行</th></tr></thead><tbody id="sheetRows"></tbody></table></div>
+</details>
+</div>
+</section>
+</section>
+<section class="box" id="confirm" hidden>
+<div class="row"><h2 id="heading">确认寻源条件</h2><button id="edit">返回修改</button></div>
+<p id="original" class="muted"></p>
+<div id="intentHint" hidden></div><div id="warnings" class="alert" hidden></div>
+<div id="newFile"></div>
+<section id="mount" hidden aria-live="polite" aria-labelledby="mountTitle">
+<div class="row"><strong id="mountTitle"></strong><div class="row"><button type="button" id="mountRetry">重新预检</button><button type="button" id="mountRemove">撤下清单</button></div></div>
+<p id="mountNames"></p>
+<p id="mountStats"></p>
+<p id="mountStrategy"></p>
+<p id="mountWarning" role="alert" hidden></p>
+</section>
+<section id="resumeInfo" hidden aria-label="断点恢复概览">
+<div id="integrity" role="status" aria-live="polite"></div>
+<div id="restoreData" hidden>
+<div class="row" id="progressLine"><div><strong id="saved"></strong> <span id="target"></span></div><span id="gap"></span></div>
+<progress id="runProgress" max="100" value="0" aria-label="入选时长完成度"></progress>
+<div class="row" id="sessionMeta"><small id="savedQueue"></small><small id="savedUsage"></small></div>
+<p id="stopReason" hidden></p>
+<section id="resultSet" aria-labelledby="resultTitle">
+<div class="row"><div><b id="resultTitle">已有结果</b> <span class="tag" id="selectedState"></span></div>
+<button type="button" class="quiet" id="inspectResults" aria-expanded="false" aria-controls="statusDetails">查看明细</button></div>
+<div id="recordStats"></div>
+<div id="statusDetails" hidden><div class="row" id="savedFiles"></div><p id="recordTypes"></p><p id="recordScope"></p><p id="priorIndex"></p></div>
+</section>
+<div class="row" id="extraSource"><div><b>外部排重清单</b><p id="extraState"></p></div><div id="resumePick"></div></div>
+<div id="extraFile"></div>
+<section id="sessions" aria-labelledby="agentsTitle">
+<div class="row"><b id="agentsTitle">Agent 会话与上下文</b><span class="tag">共享任务断点</span></div>
+<div id="roleCards"></div>
+<p class="muted" id="contextHint">模型会话会重新建立。相同任务、轮次和输入可复用有效判断，不保留完整对话或预览图。</p>
+<details id="loopDetails"><summary>各 Loop 断点<span id="laneSummary"></span></summary>
+<div id="loopScroll"><table><thead><tr><th>分支</th><th>本轮方向</th><th>已审</th><th>入选</th><th>已存时长</th><th>续跑位置</th></tr></thead><tbody id="laneTable"></tbody></table></div>
+<small>按实际核验分支统计。待领取候选由所有 Loop 共享。</small></details>
+</section>
+</div>
+<div id="resumeGroup" hidden>
+<label class="choice"><input type="checkbox" id="resume_campaign"><span id="resumeScope"></span></label>
+<p id="resumeHint"></p>
+</div>
+</section>
+<div id="retryWarning" class="alert" hidden>
+<p id="unknownInfo"></p>
+<label class="choice"><input type="checkbox" id="retry_unknown">允许重发未收到回执的请求，并接受可能重复计费。</label>
+</div>
+<details id="targets" open><summary id="targetSummary" hidden>目标与筛选条件<span id="ruleSummary"></span></summary>
+<div class="grid">
+<label class="wide"><span id="topicLabel">主题</span><input id="topic" maxlength="100"></label>
+<label><span id="totalLabel">累计时长目标</span><input id="total_seconds" placeholder="不限" aria-describedby="format"></label>
+<label><span id="countLabel">至少入选（条）</span><input id="count" type="number" min="1" max="1000000"></label>
+<div class="all" id="perTopic" hidden></div>
+<label>单条最短<input id="min_seconds" placeholder="不限" aria-describedby="format"></label>
+<label>单条最长<input id="max_seconds" placeholder="不限" aria-describedby="format"></label>
+<label>并行 Loop 数<input id="loops" type="number" min="1" max="8"></label>
+<label>每位作者上限（条）<input id="max_per_author" type="number" min="0" placeholder="不限"></label>
+<small id="format" class="all">时长按「时:分:秒」填写，也可写 100小时、5分钟 或 30秒。留空或 0 表示不限。</small>
+<div class="all"><b style="font-size:13px">平台范围</b><div id="platforms" class="switch">
+<label><input type="checkbox" value="YouTube">YouTube</label><label><input type="checkbox" value="B站">B 站</label>
+<label><input type="checkbox" value="央视">央视</label><label><input type="checkbox" value="Vimeo">Vimeo</label><label><input type="checkbox" value="Olympics">Olympics</label>
+<small>不选则检索所有支持的平台</small></div></div>
+</div>
+</details>
+<details id="rules"><summary>主题与复审要求<span id="summary"></span></summary>
+<div class="grid">
+<label class="wide">子类偏好<input id="facets" placeholder="用顿号分隔"></label>
+<label>检索语言<input id="languages" placeholder="不限"></label>
+<label>核验方式<select id="vision"><option value="strict">原页 + 画面复审</option><option value="metadata">仅原页元信息</option></select></label>
+<label class="all">标题排除词<input id="exclude" placeholder="用顿号分隔"></label>
+<label class="all">给 Planner 的完整说明<textarea id="scope" rows="3" maxlength="800"></textarea></label>
+<small class="all">如更改主题或约束，请同步检查完整说明。画面复审要求公开时间轴，目前支持 YouTube 和 B 站。预算请在下方单独设置。</small>
+</div></details>
+<details id="sources"><summary><b id="historyLabel">已有结果</b><span id="sourceTitle">添加表格或历史任务，在搜索前排重</span></summary>
+<div class="grid">
+<div id="missingSource" class="alert all" hidden>
+<p id="sourceWarning"></p>
+<label class="choice" id="skipChoice"><input type="checkbox" id="allowMissing">仍不添加清单，接受遗漏表内重复项的风险。</label>
+</div>
+<label class="wide" id="baseField">旧任务排重<select id="base"><option value="">仅使用相同条件的默认记忆</option></select></label>
+<div class="wide" id="newPick">本机清单，可多选，选择后自动只读预检<label class="filePick" id="filePicker"><span id="confirmPick">选择 XLSX、CSV 或 TSV</span><input id="files" type="file" multiple accept=".csv,.tsv,.xlsx"></label></div>
+<label class="all">Google Sheets 分享链接，每行一份<textarea id="sheets" rows="2" placeholder="https://docs.google.com/spreadsheets/d/…/edit"></textarea></label>
+<small class="all" id="authHint"></small>
+<div class="switch all" id="filterOptions">
+<label><input type="checkbox" id="work_filter">排除历史作品与别名</label>
+<label><input type="checkbox" id="channel_filter">排除已列 YouTube 频道</label>
+</div>
+<small class="all" id="filterHint">作品按片名和别名排重。排除频道会跳过该频道的视频。请选择用于本次排重的清单。</small>
+</div></details>
+<details id="limits"><summary>预算与执行上限<span id="cap"></span></summary>
+<div class="grid">
+<label id="tokenField">Token 上限<input type="number" min="1" id="token_budget" value="100000"></label>
+<label id="usdField">费用上限（美元）<input type="number" min="0.000001" step="any" id="budget_usd" value="0.50"></label>
+<label>最多核验（条）<input type="number" min="1" placeholder="自动" id="max_checks"></label>
+<label>最多轮数<input type="number" min="1" placeholder="自动" id="rounds"></label>
+<div class="all switch" id="sharedOption" hidden><label><input type="checkbox" id="shared_budget" checked>本次所选分类共用上限</label><small id="sharedHint"></small></div>
+<p class="all" id="allowance" role="status" hidden></p>
+<div class="all switch" id="uncappedOption"><label><input type="checkbox" id="uncapped">不设本地 Token 与美元上限</label></div>
+<p class="alert all" id="uncappedNotice" hidden>费用可能持续累积，网关仍会计费。开始前需再次确认。关闭网页不会停止任务。</p>
+</div><small>所有 Agent 和 Loop 共用额度。按模型费率预留，任一额度不足就停派并保存断点。网关按实际用量计费。调整目标不会自动提高费用上限。</small>
+</details>
+<div id="preview" role="status"><div id="route"></div><div id="groupBudget" hidden></div><div id="bounds"></div></div>
+<div class="actions"><button type="button" class="quiet" id="limitButton">设置预算上限</button><span class="muted" id="billHint">启动后将使用已配置的模型和公开搜索服务。</span><button id="start" class="primary" disabled>开始寻源　→</button></div>
+</section>
+<div id="notice" role="alert" class="alert" hidden></div>
+<section id="history"><div class="row"><h2>全部任务 <small id="historyCount"></small></h2><input id="filterJobs" type="search" aria-label="查找历史任务" placeholder="按主题、编号或状态查找"><small>已入选视频的整片时长 · 时:分:秒</small></div>
+<p class="muted">断点续跑会保留原进度。若只统计新增视频，请新建任务，在「已有结果」里选择旧任务排重。</p>
+<div id="past"></div></section>
+<footer>本机服务仅监听 127.0.0.1。关闭网页不会中止任务，终端按 Ctrl+C 可停止并退出。只收集原页链接与核验信息，不下载视频。</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id), token=document.querySelector('meta[name=scout-session]').content;
+const samples=['只在 YouTube 找 100 小时的男子体操吊环视频，每条至少 5 分钟，排除器材广告和混剪，开 4 个分支。','帮我找游泳教学，累计 10 小时，重点看蛙泳、蝶泳，每位作者最多 3 条。','想找 20 条 B 站的山地自行车越野视频，每条 3 到 15 分钟。'];
+const num=v=>Number(v).toLocaleString('zh-CN');
+const duration=seconds=>[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(i=>String(i).padStart(2,'0')).join(':');
+const timeFields=['total_seconds','min_seconds','max_seconds'], whole=['count','loops','max_per_author','token_budget','budget_usd','max_checks','rounds'];
+const listFields=['facets','languages','exclude'],platforms=Array.from(document.querySelectorAll('#platforms input'));
+const show=(id,visible)=>$(id).hidden=!visible;
+const text=(id,s)=>$(id).textContent=s;
+function message(s=''){text('notice',s);show('notice',!!s)}
+let current='',draft='',busy=false,generation=0,wait,pending=false,workId='';
+let indexing=false,indexTouched=false,multi=false,draftMulti=false,draftUncapped=false;
+// Both file pickers replace one selection. Only a successful preflight of
+// these exact File objects can authorize a draft. home.last_index is display-only.
+let selectedFiles=[],mountedIndex=null,indexFailure='';
+let checkpoint=null;
+let restoreState=null,opening=0;
+function restoreProgress(){
+ const d=restoreState;
+ if(!current||!d)return;
+ let goal=checkpoint.total_seconds||0;
+ try{goal=seconds($('total_seconds').value)}catch{}
+ const needed=Number($('count').value)||checkpoint.count;
+ const group=$('resume_campaign').checked;
+ text('saved',goal?duration(d.seconds):num(d.won)+' 条');
+ text('target',' / '+(goal?duration(goal):num(needed)+' 条')+(group?' 每类':'')+' · 第 '+num(d.turn)+' 轮');
+ const diff=goal-d.seconds,missing=needed-d.won;
+ text('gap',[diff>0?'还差 '+duration(diff):'',missing>0?'还差 '+num(missing)+' 条':''].filter(Boolean).join(' · ')||'当前目标已达成');
+ $('runProgress').value=Math.min(100,100*(goal?d.seconds/goal:d.won/needed));
+ text('ruleSummary',[checkpoint.platforms?.join('、')||'全部平台',d.strict?'画面复审':'仅元信息',
+   (goal?(group?'每类 ':'')+duration(goal)+' · ':'')+'至少 '+num(needed)+' 条'].join(' · '));
+}
+function sourceSummary(){
+ if(!current)return;
+ const d=mountedIndex,needed=checkpoint.needs_history;
+ const extra=$('sheets').value.trim()?'已填写在线表格，启动时核对权限':'';
+ const saved=restoreState?.history?'已保留原索引 · '+num(restoreState.indexed)+' 个视频 ID · '+num(restoreState.aliases)+' 个作品别名':'';
+ const local=selectedFiles.length?(indexing?'正在预检本地清单…':d?'已选 '+num(selectedFiles.length)+' 份 · '+num(d.data_rows)+' 行 · '+num(d.videos)+' 个视频 ID · '+num(d.works)+' 部作品':'清单未通过预检'):'';
+ const note=$('allowMissing').checked?'本次已选择跳过外部排重清单':needed?'请补选原需求中的表格，或在「排重选项」中确认跳过。':'未添加，可选。原任务结果会自动保留。';
+ text('extraState',[saved,local,extra].filter(Boolean).join(' · ')||note);
+ $('extraState').dataset.warn=String(!!(indexFailure||(!saved&&!local&&!extra&&needed)));
+}
+function showContinuity(d){
+ restoreState=d;
+ show('integrity',false);show('restoreData',true);
+ text('savedQueue','Session '+d.job+' · '+num(d.lanes.length)+' 个 Loop');
+ text('savedUsage',d.ledger?'已结算 '+num(d.tokens)+' Token · '+dollars(d.usage.usd)+(d.reserved?' · 预留 '+num(d.reserved)+' Token / '+dollars(d.usage.reserved_usd):''):'未找到模型用量账本');
+ text('selectedState',d.checked||d.inflight?'✓ 本次任务全部选中':'本次任务暂无核验结果');
+ const stats=$('recordStats');stats.replaceChildren();
+ for(const [label,value] of [['已入选',d.won],['已审未入选',d.checked-d.won],['未提交',d.inflight],['共享待领取',d.pending]]){
+   const block=node('div','');block.append(node('strong',num(value)),node('small',label));stats.append(block)
+ }
+ const counts=Object.entries(d.counts).sort((a,b)=>b[1]-a[1]).map(([k,v])=>k+' '+num(v));
+ const links=$('savedFiles');links.replaceChildren();
+ for(const [enabled,title,suffix] of [[checkpoint.csv,'实时 CSV ↓','.csv'],[checkpoint.xlsx||checkpoint.stage,'已存 XLSX ↓',checkpoint.xlsx?'.xlsx':'.stage.xlsx']]){
+   if(enabled){const a=node('a',title);a.href='/history/'+d.job+suffix;a.download='';links.append(a)}
+ }
+ text('recordTypes','已提交 '+num(d.checked)+' 条'+(counts.length?' · '+counts.join(' · '):''));
+ text('recordScope','续跑固定接续当前任务，其他任务的时长不并入。待领取数量为同条件共享库存，补充排重后可能减少。');
+ text('priorIndex',d.history?'已导入的索引随断点保留 · '+num(d.indexed)+' 个视频 ID · '+num(d.aliases)+' 个作品别名 · '+num(d.channels)+' 个频道':'');
+ const roles=$('roleCards');roles.replaceChildren();
+ const methods={
+   planner:[d.plan_input?'已存本轮规划输入':'从检索记录重建摘要',num(d.plans)+' 轮计划 · '+num(d.queries)+' 次检索'],
+   reviewer:['从候选元信息重建',''],
+   auditor:[d.strict?(d.frames?num(d.frames)+' 条可能需重取预览':'按需重新读取预览'):'原任务未启用',''],
+   arbitrator:[d.strict?'从去重索引重建':'仅本地标题排重',d.strict?num(d.prints)+' 份画面指纹':'']
+ };
+ for(const [role,label] of [['planner','全局规划'],['reviewer','元信息初审'],['auditor','画面复审'],['arbitrator','重复仲裁']]){
+   const item=d.roles[role],card=node('div',''),[how,evidence]=methods[role];
+   const valid=!d.ledger?'缺少调用账本':item.valid?num(item.valid)+' 次有效判断':
+     item.invalid+item.held+item.unknown?'无有效判断':'尚无调用记录';
+   card.append(node('b',label),node('span',valid),node('small',how));
+   if(evidence)card.append(node('small',evidence));
+   const alerts=[item.invalid?num(item.invalid)+' 次无效':'',item.unknown?num(item.unknown)+' 次回执未知':'',item.held?num(item.held)+' 次待核估算':''];
+   if(role==='arbitrator'&&d.strict&&d.prints<d.won)alerts.push('部分指纹缺失或版本不兼容');
+   const msg=alerts.filter(Boolean).join(' · ');
+   if(msg){const fault=node('em',msg);fault.className='fault';card.append(fault)}
+   roles.append(card);
+ }
+ const table=$('laneTable');table.replaceChildren();
+ for(const l of d.lanes){
+   const next=[];
+   if(l.frames)next.push(num(l.frames)+' 条待复审');
+   if(l.commit)next.push(num(l.commit)+' 条待提交');
+   const left=l.inflight-l.frames-l.commit;
+   if(left)next.push(num(left)+' 条'+(l.phase==='review'?'待初审':l.phase==='verify'?'待核原页':'待核验'));
+   const row=node('tr','');
+   row.append(...['Loop '+l.loop,l.focus||'未分配',num(l.checked),num(l.won),duration(l.seconds),next.join(' · ')||'等待派单'].map(x=>node('td',x)));
+   table.append(row)
+ }
+ text('laneSummary',[num(d.lanes.length)+' 个分支',d.frames?num(d.frames)+' 条待复审':'',d.commit?num(d.commit)+' 条待提交':'',
+  d.inflight>d.frames+d.commit?num(d.inflight-d.frames-d.commit)+' 条待核验':''].filter(Boolean).join(' · '));
+ restoreProgress();sourceSummary();
+}
+async function inspectSaved(info,seq){
+ try{
+  const d=await api('continuity',{resume:info.id});
+  if(seq!==opening)return;
+  if(d.job!==info.id||!d.revision||d.lanes.length!==info.loops)throw Error('无法核对分支，请重新打开任务。');
+  if(d.history!==info.has_history||Object.values(d.roles).reduce((n,x)=>n+x.unknown,0)!==info.unknown)
+   throw Error('原断点已变更，请返回首页重新选择。');
+  showContinuity(d);validate();
+ }catch(e){
+  if(seq!==opening)return;
+  restoreState=null;draft='';show('restoreData',false);show('integrity',true);
+  text('integrity','未能核对断点。'+e.message);$('integrity').dataset.error='true';controls()
+ }
+}
+$('inspectResults').onclick=()=>{
+ const open=$('statusDetails').hidden;
+ show('statusDetails',open);text('inspectResults',open?'收起明细':'查看明细');
+ $('inspectResults').setAttribute('aria-expanded',String(open))
+};
+
+function asksForTable(scope){
+ const s=String(scope||'').normalize('NFKC');
+ return /xlsx?|csv|tsv|excel|google\s*sheet|表格|清单|表中|表内|已有结果|已有数据/i.test(s)&&
+  /去重|排重|排除|重复|剔除|查重|过滤|dedup|exclud/i.test(s);
+}
+function sourceCheck(){
+ const attachments=selectedFiles.length||$('sheets').value.trim();
+ const needTable=checkpoint?checkpoint.needs_history:asksForTable($('scope').value);
+ const needFilter=($('work_filter').checked||$('channel_filter').checked)&&
+   (checkpoint?!checkpoint.has_history:!$('base').value);
+ const missing=!attachments&&(needTable||needFilter);
+ if(!current&&missing&&$('missingSource').hidden)$('sources').open=true;
+ if(!missing||needFilter)$('allowMissing').checked=false;
+ show('missingSource',missing);show('skipChoice',!needFilter);
+ text('sourceWarning',(needTable?(checkpoint?'原需求提到了表格排重，但原任务没有导入清单。':'需求中包含表格排重，但尚未添加清单。'):'')+
+   (needFilter?'请为所选排重条件提供清单。':'请在下方选择文件。上次预检摘要不代表本次已挂载。'));
+ renderMount();sourceSummary();
+}
+function needsConsent(){
+ return (current&&!restoreState)||!!mountIssue()||(!$('retryWarning').hidden&&!$('retry_unknown').checked)||
+   (!$('missingSource').hidden&&($('skipChoice').hidden||!$('allowMissing').checked));
+}
+function controls(){
+ $('start').disabled=busy||pending||indexing||!draft||needsConsent();
+ $('demo').disabled=busy||pending||indexing;
+ $('edit').disabled=$('parse').disabled=pending||indexing;
+ for(const id of ['confirm','editor','history'])$(id).inert=pending||(indexing&&id!=='editor');
+ for(const id of ['indexFiles','files','indexGo','indexRemove','mountRemove','mountRetry'])$(id).disabled=pending||indexing;
+ for(const id of ['indexGo','indexRemove','indexNames','mount'])show(id,!!selectedFiles.length);
+ text('pickLabel',selectedFiles.length?'更换本地清单':'选择本地清单');
+ text('confirmPick',selectedFiles.length?'更换清单':current?'选择清单':'选择 XLSX、CSV 或 TSV');
+}
+function seconds(v){
+ const s=v.trim().replaceAll('：',':').replace(/\s/g,'');
+ if(!s||s==='0')return 0;
+ let m=s.match(/^(\d+):([0-5]?\d):([0-5]?\d)$/);
+ if(m)return +m[1]*3600 + +m[2]*60 + +m[3];
+ m=s.match(/^(\d+(?:\.\d+)?)(小时|时|分(?:钟)?|秒|h|min|s)$/i);
+ if(m)return Math.ceil(+m[1]*(/^(小时|时|h)$/i.test(m[2])?3600:/^(分|分钟|min)$/i.test(m[2])?60:1));
+ throw Error('请把时长写成 01:30:00、90分钟 或 1.5小时，留空表示不限。');
+}
+async function api(path,data){
+ const r=await fetch('/api/'+path,data===undefined?{cache:'no-store'}:{
+ method:'POST',headers:{'Content-Type':'application/json','X-Scout':token},body:JSON.stringify(data)});
+ const body=await r.json();
+ if(!r.ok)throw Error(body.error||'本机服务暂时不可用');
+ return body;
+}
+async function filesRequest(endpoint,files,draftId){
+ if(files.length>16)throw Error('一次最多提交 16 份清单。');
+ if(files.some(f=>!/\.(csv|tsv|xlsx)$/i.test(f.name)||!f.size||f.size>256*1024**2))
+   throw Error('请选择非空的 CSV、TSV 或 XLSX，每份不超过 256 MiB。');
+ if(files.reduce((n,f)=>n+f.size,0)>512*1024**2)throw Error('文件总大小不能超过 512 MiB。');
+ const meta=files.map(f=>({ext:f.name.split('.').pop().toLowerCase(),size:f.size}));
+ const headers={'Content-Type':'application/octet-stream','X-Scout':token,'X-Files':JSON.stringify(meta)};
+ if(draftId)headers['X-Draft']=draftId;
+ const response=await fetch(endpoint,{method:'POST',headers,body:new Blob(files),credentials:'same-origin',redirect:'error'});
+ const result=await response.json();
+ if(!response.ok)throw Error(result.error||'本机服务暂时不可用');
+ return result;
+}
+function indexMessage(value,error=false,previous=false){
+ $('indexState').dataset.error=String(error);
+ $('indexState').dataset.previous=String(previous);
+ text('indexState',value);show('indexState',!!value);
+}
+function renderIndex(data,previous=false){
+ const fmt=v=>Number.isFinite(v)?num(v):'—';
+ const tabs=Array.isArray(data.sheets)?data.sheets:[];
+ const elapsed=Number.isFinite(data.seconds)?' · 用时 '+data.seconds.toLocaleString('zh-CN',{maximumFractionDigits:3})+' 秒':'';
+ indexMessage((previous?'上次预检摘要 · 本次未挂载，请重新选择文件':'预检完成 · 已挂载至本次新建或续跑任务')+' · 读取 '+fmt(data.rows)+' 行 · 数据 '+fmt(data.data_rows)+' 行'+elapsed,false,previous);
+ const stats=$('indexStats');
+ stats.replaceChildren();
+ for(const [label,k] of [['视频 ID','videos'],['其中 YouTube 视频','yt_videos'],['频道','channels'],['播放列表','playlists'],
+                         ['作品','works'],['规范名及变体','aliases'],['作品记录行','work_rows'],['重复来源 ID 次数','duplicate_rows']]){
+  const metric=node('div','');metric.append(node('dt',label),node('dd',fmt(data[k])));stats.append(metric);
+ }
+ text('indexFlags','仅凭来源 ID 或 @账号识别的频道行 '+fmt(data.reference_only)+'　·　冲突 '+fmt(data.conflicts));
+ const sheetList=$('sheetRows');
+ sheetList.replaceChildren();
+ for(const tab of tabs){
+  const tr=node('tr','');tr.append(node('td',tab.name||'—'),node('td',fmt(tab.rows)),node('td',fmt(tab.data_rows)));sheetList.append(tr);
+ }
+ text('indexSheetCount',tabs.length+' 张');
+ show('indexSheetList',tabs.length>0);
+ show('indexResult',true);
+}
+function mountIssue(){
+ if(!selectedFiles.length)return '';
+ if(indexing)return '正在预检全部工作表，请稍候。';
+ const d=mountedIndex;
+ if(!d?.import_id)return indexFailure||'请完成本地清单预检。';
+ const work=$('work_filter').checked,channel=$('channel_filter').checked;
+ if(channel&&d.conflicts)return '频道 ID 与链接存在冲突。请核对文件或取消整频道排除。';
+ if(!d.videos&&!(work&&d.works)&&!(channel&&d.channels)){
+  const choices=[d.works?'作品与别名':'',d.channels?'已列 YouTube 频道':''].filter(Boolean);
+  return choices.length?'未识别到视频 ID。请在「已有结果」中启用'+choices.join('或')+'排重，或撤下清单。':'仅有播放列表等来源，无法按视频排重。请更换或撤下清单。';
+ }
+ const other=checkpoint?.has_history||$('base').value||$('sheets').value.trim();
+ if(!other&&work&&!d.works)return '未识别到作品名，请取消作品与别名排重或更换清单。';
+ if(!other&&channel&&!d.channels)return '未识别到频道 ID，请取消整频道排除或更换清单。';
+ return '';
+}
+function renderMount(){
+ if(!selectedFiles.length)return;
+ const names=selectedFiles.map(f=>f.name).join('、');
+ text('indexNames',names);text('mountNames',names);
+ const d=mountedIndex,warning=mountIssue();
+ $('mount').dataset.error=String(!!warning&&!indexing);
+ text('mountTitle',d?'已挂载 '+num(selectedFiles.length)+' 份本地清单 · '+(current?'本次续跑':'本次新建任务'):indexing?'本地清单预检中':'预检失败 · 清单未挂载');
+ text('mountStats',d?num(d.sheets.length)+' 张表 · 读取 '+num(d.rows)+' 行 · 数据 '+num(d.data_rows)+' 行 · 视频 ID '+num(d.videos)+' · 频道 '+num(d.channels)+' · 作品 '+num(d.works)+' · 规范名及别名 '+num(d.aliases):'');
+ const policy=[];
+ if(d){
+  if(d.videos)policy.push('按视频 ID 排重');
+  if(d.works)policy.push($('work_filter').checked?'排除作品与别名':'未启用作品排重');
+  if(d.channels)policy.push($('channel_filter').checked?'排除已列频道的全部视频':'不排除整频道');
+  if(!d.videos&&policy.length)policy.unshift('未识别到视频 ID');
+  if(d.playlists)policy.push('播放列表不展开');
+ }
+ text('mountStrategy',policy.join(' · '));
+ text('mountWarning',warning);show('mountWarning',!!warning);
+}
+function resetFilters(){
+ $('work_filter').checked=!!checkpoint?.work_filter||!!mountedIndex?.works;
+ $('channel_filter').checked=!!checkpoint?.channel_filter;
+}
+function clearDraft(){
+ ++generation;clearTimeout(wait);draft='';indexTouched=true;
+ mountedIndex=null;indexFailure='';show('indexResult',false);message();
+}
+async function preflight(files){
+ if(!files.length||indexing||pending)return;
+ clearDraft();selectedFiles=files;
+ indexing=true;controls();renderMount();sourceSummary();
+ text('indexGo','正在预检…');indexMessage('正在本机检查 '+files.length+' 份清单的全部工作表…');
+ try{
+  const summary=await filesRequest('/api/index',files);
+  if(typeof summary.import_id!=='string'||!summary.import_id||!Array.isArray(summary.sheets))
+   throw Error('缺少索引凭据，请检查本机服务版本并重新预检。');
+  renderIndex(summary);mountedIndex=summary;
+ }catch(e){
+  indexFailure='未能完成预检。'+e.message;
+  indexMessage(indexFailure,true);
+ }finally{
+  indexing=false;text('indexGo','重新预检');resetFilters();renderMount();
+  if(!$('confirm').hidden)validate();
+  controls();
+ }
+}
+function pickFiles(event){
+ const files=Array.from(event.target.files);
+ event.target.value='';
+ if(files.length)preflight(files);
+}
+function detachFiles(){
+ if(indexing||pending)return;
+ clearDraft();selectedFiles=[];indexMessage('已撤下本地清单。');resetFilters();
+ if(!$('confirm').hidden)validate();
+ controls();
+}
+$('indexFiles').onchange=$('files').onchange=pickFiles;
+$('indexGo').onclick=$('mountRetry').onclick=()=>preflight(selectedFiles);
+$('indexRemove').onclick=$('mountRemove').onclick=detachFiles;
+const dollars=v=>'$'+Number(v).toLocaleString('en-US',{maximumFractionDigits:10});
+$('limitButton').onclick=()=>{
+ $('limits').open=true;
+ $('uncapped').checked=false;
+ validate();
+ $('token_budget').focus();
+};
+function budgetFields(){
+ const uncapped=$('uncapped').checked;
+ for(const k of ['token_budget','budget_usd'])$(k).disabled=uncapped;
+ for(const k of ['tokenField','usdField'])show(k,!uncapped);
+ show('uncappedNotice',uncapped);
+ const group=multi||$('resume_campaign').checked;
+ show('sharedOption',!uncapped&&group);
+ text('sharedHint',$('shared_budget').checked?'当前分类和后续分类共用，切换分类不重置。':'每类各有一份预算，合计上限会随分类数增加。');
+ text('limitButton',uncapped?'设置预算上限':'调整预算');
+ const u=restoreState?.usage;
+ const used=u?.total_tokens||0,cost=u?.total_usd||0;
+ show('allowance',!!current&&!uncapped);
+ if(current&&!uncapped){
+   const tokens=$('token_budget').value,usd=$('budget_usd').value;
+   const hint='累计上限包含本类已结算和预留的 '+num(used)+' Token 与 '+dollars(cost)+'。';
+   const fit=Number(tokens)>used&&Number(usd)>cost;
+   text('allowance',restoreState&&!restoreState.ledger?'缺少历史账本，无法核对原用量。':hint+(fit?
+     '可再用 '+num(Number(tokens)-used)+' Token · '+dollars(Number(usd)-cost):'请填写高于上述用量的两项上限。'));
+   $('allowance').classList.toggle('fault',!fit);
+ }
+ text('cap',uncapped?'无本地上限 · 可改为有限额':'请核对 Token 与美元上限');
+ if(current)text('billHint',uncapped?'无本地上限，确认后按网关用量计费。':'按累计用量计费。');
+}
+function readPlan(){
+ let plan={resume:current,uncapped:$('uncapped').checked,shared_budget:$('shared_budget').checked,import_id:mountedIndex?.import_id||'',allow_missing:$('allowMissing').checked};
+ for(const key of whole){
+  if($('uncapped').checked&&['token_budget','budget_usd'].includes(key))continue;
+  if($(key).validity.badInput||!$(key).checkValidity())throw Error('请检查数量、分支和预算范围。');
+  plan[key]=$(key).value===''?(key==='max_per_author'?0:null):Number($(key).value);
+ }
+ if(!plan.count)throw Error('请填写至少入选条数。');
+ if(!$('uncapped').checked&&(!plan.token_budget||!plan.budget_usd))throw Error('请填写 Token 和费用上限。');
+ for(const key of timeFields)plan[key]=seconds($(key).value);
+ for(const k of ['work_filter','channel_filter'])plan[k]=$(k).checked;
+ if(current){
+  plan.revision=restoreState.revision;
+  plan.resume_campaign=$('resume_campaign').checked;
+  if(checkpoint.unknown>0)plan.retry_unknown=$('retry_unknown').checked;
+ }else{
+  plan.topic=$('topic').value;plan.scope=$('scope').value;plan.vision=$('vision').value;
+  if(multi){
+   plan.topics=plan.topic.split(/[,，、;；\n]/).map(x=>x.trim()).filter(Boolean);
+   if(plan.topics.length<2)throw Error('多分类任务至少需要两个分类，请使用顿号分隔。');
+   if(new Set(plan.topics).size!==plan.topics.length)throw Error('分类名称不能重复。');
+   plan.topic=plan.topics[0];
+  }
+  plan.platforms=platforms.filter(x=>x.checked).map(x=>x.value);
+  for(const k of listFields)plan[k]=$(k).value.split(/[,，、;；\n]/).map(x=>x.trim()).filter(Boolean);
+  plan.base=$('base').value;
+ }
+ plan.sheets=$('sheets').value.split(/\n/).map(x=>x.trim()).filter(Boolean);
+ return plan;
+}
+function validate(){
+ const stamp=++generation;
+ draft='';draftMulti=draftUncapped=false;clearTimeout(wait);budgetFields();sourceCheck();controls();message();
+ const group=multi||$('resume_campaign').checked;
+ text('totalLabel',group?'每类累计时长目标':'累计时长目标');
+ text('countLabel',group?'每类至少入选（条）':'至少入选（条）');
+ text('start',current?(group?'确认续跑多分类':'确认断点续跑')+'　→':'开始寻源　→');
+ show('perTopic',false);show('groupBudget',false);
+ $('route').dataset.error='false';text('route','正在检查条件…');text('bounds','');
+ if(current&&!restoreState){text('route','');return}
+ restoreProgress();
+ if(mountIssue()){
+  if(!current||mountedIndex)$('sources').open=true;
+  text('sourceTitle',indexing?'正在预检':mountedIndex?'已挂载清单，请核对排重选项':'未通过预检');
+  text('route',mountIssue());return;
+ }
+ wait=setTimeout(async()=>{
+ try{
+ const p=readPlan();
+ const valid=await api('plan',p);
+ if(stamp!==generation)return;
+ const c=valid.fields,f=valid.forecast;
+ if(current){
+  const expected=group?[checkpoint.topic,...checkpoint.remaining_topics]:[];
+  if(JSON.stringify(valid.topics||[])!==JSON.stringify(expected))throw Error('后续分类已变化，请返回首页重新选择断点。');
+  if(group)p.topics=expected;
+  if(['work_filter','channel_filter'].some(k=>!!c[k]!==p[k]))throw Error('排重选项与提交条件不一致，请重新确认。');
+ }
+ if(!!c.uncapped!==$('uncapped').checked)throw Error('费用上限与提交条件不一致，请重新确认。');
+ const price=v=>'$'+v.toLocaleString('en-US',{maximumFractionDigits:8});
+ const budget=multiplier=>num(c.token_budget*multiplier)+' Token · '+price(c.budget_usd*multiplier);
+ if(p.topics){
+  const n=p.topics.length;
+  const hours=c.total_seconds?'时长 '+duration(c.total_seconds)+'、':'';
+  const total=c.total_seconds?'时长 '+duration(c.total_seconds*n)+'、':'';
+  text('perTopic',n+' 个分类分别验收。每类 '+hours+'至少 '+num(c.count)+' 条，合计 '+total+'至少 '+num(c.count*n)+' 条。');
+  show('perTopic',true);
+  text('groupBudget',c.uncapped?'所有分类均不设本地 Token 与费用上限。模型调用仍会计费。':c.shared_budget?'所有分类合计上限 '+budget(1):'每类上限 '+budget(1)+'，'+n+' 类合计上限 '+budget(n)+'。');
+  show('groupBudget',true);
+ }
+ text('summary',[...(p.facets||[]),...(p.languages||[]),c.vision==='strict'?'画面复审':'仅元信息'].join(' · '));
+ text('cap',c.uncapped?'无本地 Token 与费用上限 · 启动前需再次确认':p.topics?c.shared_budget?'合计 '+budget(1):'每类 '+budget(1)+' · 合计 '+budget(p.topics.length):budget(1));
+ const h=selectedFiles.length+p.sheets.length;
+ if(!current)text('sourceTitle',(p.base?'排除旧任务入选':'同条件记忆')+(h?' · '+h+' 份清单':!$('missingSource').hidden?' · 未添加清单':'')+(p.work_filter?' · 作品与别名排重':'')+(p.channel_filter?' · 频道排重':''));
+ if(current){
+  text('sourceTitle',[p.work_filter?'作品与别名':'',p.channel_filter?'整频道':'',p.sheets.length?'在线表格':''].filter(Boolean).join(' · ')||'视频 ID');
+  text('route',valid.channels.join(' / '));
+  text('billHint',c.uncapped?'费用无上限，确认后按网关用量计费。':'含已结算和预留，剩余 '+num(c.token_budget-restoreState.usage.total_tokens)+' Token · '+dollars(c.budget_usd-restoreState.usage.total_usd));
+ }else text('route',valid.channels.join(' / ')+'　·　'+c.loops+' 个 Loop　·　'+(p.topics?'每类':'')+'最多核验 '+num(c.max_checks)+' 条，'+num(c.rounds)+' 轮'+(p.topics?'，合计最多核验 '+num(c.max_checks*p.topics.length)+' 条，'+num(c.rounds*p.topics.length)+' 轮':''));
+ text('bounds',current?'':needsConsent()?(!$('retryWarning').hidden&&!$('retry_unknown').checked?'请先核对未收到回执的请求。':'请展开「已有结果」，核对排重清单。'):f&&f.warnings.length?'按均长 '+duration(f.avg_seconds)+'、通过率 15% 估计，'+(p.topics?'每类':'')+'需核验约 '+num(f.expected_checks)+' 条。'+f.warnings.join('。')+'。':'');
+ draftMulti=!!p.topics;draftUncapped=!!c.uncapped;
+ draft=valid.draft;
+ }catch(e){if(stamp===generation){
+  text('route',e.message);$('route').dataset.error='true';
+  if(current&&e.message.includes('断点已有更新')){show('restoreData',false);show('integrity',true);text('integrity','断点已更新，请重新核对');restoreState=null}
+ }}
+ controls();
+ },160);
+}
+function fill(info,resuming=false){
+ current=resuming?info.id:'';
+ checkpoint=resuming?info:null;
+ const seq=++opening;restoreState=null;
+ document.body.classList.toggle('resuming',resuming);
+ $('targets').open=!resuming;$('targets').classList.toggle('fold',resuming);show('targetSummary',resuming);
+ text('historyLabel',resuming?'排重选项与在线表格':'已有结果');
+ $(resuming?'resumePick':'newPick').append($('filePicker'));
+ $(resuming?'extraFile':'newFile').append($('mount'));show('newPick',!resuming);
+ show('restoreData',false);show('integrity',resuming);
+ text('integrity','正在核对本地结果与各分支断点…');$('integrity').dataset.error='false';
+ $('loopDetails').open=false;show('statusDetails',false);text('inspectResults','查看明细');
+ $('inspectResults').setAttribute('aria-expanded','false');
+ text('billHint',resuming?'核对断点不调用模型。':'开始后使用已配置的模型，按回执计费。');
+ multi=!resuming&&Array.isArray(info.topics)&&info.topics.length>1;
+ $('topic').maxLength=multi?800:100;
+ text('topicLabel',multi?'分类（用顿号分隔）':'主题');
+ for(const k of ['work_filter','channel_filter','uncapped']){
+  $(k).checked=resuming&&!!info[k];
+  $(k).disabled=resuming&&(k==='uncapped'?!info.uncapped:!!info[k]);
+ }
+ resetFilters();
+ show('uncappedOption',!resuming||!!info.uncapped);
+ $('shared_budget').checked=info.shared_budget??(!resuming||!!info.uncapped);
+ text('filterHint',resuming?'补充清单及新增排重条件只影响接下来的筛选。已入选的视频和时长会保留，原先启用的条件不可关闭。':'作品按片名和别名排重。排除频道会跳过该频道的视频。请选择用于本次排重的清单。');
+ const defaults={max_per_author:0,loops:3,vision:'strict',token_budget:100000,budget_usd:0.5};
+ for(const k of ['topic','scope','vision',...whole])$(k).value=info[k]??defaults[k]??'';
+ if(resuming&&info.uncapped){
+  $('token_budget').value='';$('budget_usd').value='';
+ }
+ if(!resuming&&info.budget_suggestion){
+  for(const [k,v] of Object.entries(info.budget_suggestion))if(['token_budget','budget_usd'].includes(k))$(k).value=v;
+ }
+ if(multi)$('topic').value=info.topics.join('、');
+ for(const k of timeFields)$(k).value=info[k]?duration(info[k]):'';
+ for(const k of listFields)$(k).value=(info[k]||[]).join('、');
+ for(const box of platforms){box.checked=(info.platforms||[]).includes(box.value);box.disabled=resuming}
+ for(const k of ['topic','min_seconds','max_seconds','loops','max_per_author'])$(k).disabled=resuming;
+ for(const k of ['rules','baseField'])show(k,!resuming);
+ $('base').value='';$('sheets').value=!resuming&&Array.isArray(info.sheets)?info.sheets.join('\n'):'';
+ $('limits').open=!!info.budget_suggestion;$('rules').open=!!info.warnings?.length||!!info.exclude?.length;
+ $('sources').open=!resuming&&(!!selectedFiles.length||!!$('sheets').value||asksForTable(info.scope));
+ text('heading',resuming?'断点续跑 · '+info.topic:multi?'确认多分类寻源条件':'确认寻源条件');
+ text('edit',resuming?'返回首页':'返回修改');
+ text('original',resuming?info.id:info.scope);
+ text('intentHint',info.intent_hint||'');show('intentHint',!!info.intent_hint);
+ text('warnings',(info.warnings||[]).join('。'));show('warnings',!!info.warnings?.length);
+ show('resumeInfo',resuming);
+ $('allowMissing').checked=$('retry_unknown').checked=false;
+ show('retryWarning',resuming&&info.unknown>0);
+ const remaining=resuming&&Array.isArray(info.remaining_topics)?info.remaining_topics:[];
+ $('resume_campaign').checked=remaining.length>0;
+ show('resumeGroup',!!remaining.length);
+ if(resuming){
+  show('stopReason',!!info.stop);text('stopReason',info.stop||'');
+  text('unknownInfo',info.unknown?'有 '+num(info.unknown)+' 次请求未收到回执。建议先核对网关账单，重发后旧预留仍会占用预算。':'');
+  text('resumeScope','本类结束后继续 '+remaining.join(' → '));
+  text('resumeHint',(info.inferred?'分类来自原始需求。':'')+'每类独立计时，仅继承排重索引。');
+ }
+ show('editor',false);show('confirm',true);show('history',false);window.scrollTo(0,0);validate();
+ if(resuming)inspectSaved(info,seq);
+}
+$('confirm').addEventListener('input',event=>{if(event.target!==$('files'))validate()});
+$('edit').onclick=()=>{generation++;opening++;current='';checkpoint=restoreState=null;draft='';document.body.classList.remove('resuming');clearTimeout(wait);show('confirm',false);show('editor',true);show('history',true);message();$('prompt').focus();update()};
+$('prompt').oninput=()=>text('size',$('prompt').value.length+' / 800');
+document.querySelectorAll('.examples button').forEach((b,i)=>b.onclick=()=>{$('prompt').value=samples[i];$('prompt').oninput();$('prompt').focus()});
+$('prompt').onkeydown=e=>{if(!e.isComposing&&(e.ctrlKey||e.metaKey)&&e.key==='Enter')$('parse').click()};
+$('parse').onclick=async()=>{
+ pending=true;controls();message();
+ try{const raw=await api('interpret',{text:$('prompt').value});fill(raw)}
+ catch(e){message(e.message)}
+ finally{pending=false;controls()}
+};
+async function run(isDemo){
+ if(pending||indexing||busy||(!isDemo&&(!draft||needsConsent())))return;
+ if(!isDemo&&draftUncapped&&!window.confirm('确认不设本地 Token 与美元上限并'+(current?'续跑':'启动')+(draftMulti?'多分类任务':'寻源')+'？费用可能持续累积，全部模型调用仍由网关计费。关闭网页不会停止任务。'))return;
+ const campaign=!isDemo&&draftMulti;
+ pending=true;controls();message();
+ try{
+ if(isDemo){await api('demo',{})}
+ else{
+  await filesRequest('/api/start',selectedFiles,draft);
+ }
+ location.assign(campaign?'/campaign':'/monitor');
+ }catch(e){pending=false;if(!isDemo)validate();controls();message(e.message)}
+}
+$('start').onclick=()=>run(false);$('demo').onclick=()=>run(true);
+function node(tag,value){const e=document.createElement(tag);e.textContent=value;return e}
+function breakdown(lanes){
+ const details=node('details',''),table=node('table','');
+ details.append(node('summary','查看各 Loop 时长与用量'),table);
+ const row=(tag,values)=>{const r=node('tr','');r.append(...values.map(v=>node(tag,v)));table.append(r)};
+ row('th',['执行单元','入选时长','已结算 Token','预留 Token']);
+ for(const l of lanes)row('td',[l.loop?'Loop '+l.loop:'全局 Planner',l.loop?duration(l.seconds):'—',num(l.tokens),num(l.reserved_tokens)]);
+ return details;
+}
+const lifeLabels={paused:'已暂停',pausing:'正在暂停',running:'运行中',completed:'已达标',partial:'未达标',interrupted:'已中断',archived:'历史记录'};
+let scheduledTick=null;
+function filterJobs(){
+ const key=$('filterJobs').value.trim().toLowerCase(),items=Array.from($('past').querySelectorAll('.job'));
+ for(const it of items)it.hidden=!!key&&!it.dataset.label.includes(key);
+ text('historyCount',(key?items.filter(x=>!x.hidden).length+' / ':'')+items.length);
+}
+$('filterJobs').oninput=filterJobs;
+async function pauseTask(job,launch,name){
+ if(!job||!launch||!confirm('暂停「'+name+'」并保存断点？后续分类将等待续跑，已发出的请求会先结算。'))return;
+ for(const b of document.querySelectorAll('.pauseTask')){b.disabled=true;b.textContent='正在暂停…'}
+ try{await api('stop',{job,launch})}catch(e){message(e.message)}
+ await update();
+}
+function jobs(list){
+ const expanded=new Set(Array.from($('past').querySelectorAll('.job details[open]')).map(e=>e.parentElement.dataset.job));
+ const selected=$('base').value;
+ const last=list[0];
+ const unfinished=!busy&&last?.resumable&&last.collected!=null&&
+   (last.collected<last.total_seconds||last.won<last.count||last.remaining_topics?.length);
+ show('resumeSpot',unfinished);
+ if(unfinished){
+  text('resumeTitle','最近的断点 · '+last.topic+(last.turn?' · 第 '+num(last.turn)+' 轮':''));
+  text('resumeSummary','已入选 '+num(last.won)+' 条 · '+duration(last.collected)+
+    (last.total_seconds?' / '+duration(last.total_seconds):'')+(last.spent!=null?' · '+num(last.spent)+' Token':'')+
+    (last.unknown?' · 存在待核回执':'')+(last.needs_history?' · 未导入排重清单':''));
+  $('resumeRecent').onclick=()=>fill(last,true);
+ }
+ $('past').replaceChildren();$('base').length=1;
+ if(list.length)$('base').add(new Option('排除所有历史任务的入选结果','all'));
+ if(!list.length)$('past').append(node('small','还没有真实任务。可以先试试右上角的离线演示。'));
+ for(const j of list){
+  $('base').add(new Option(j.topic+' · '+j.id,j.id));
+  const item=node('div','');item.className='job';
+  const field=(title,subtitle)=>{const box=node('div','');box.append(node('strong',title),node('small',subtitle));item.append(box)};
+  field(j.topic,j.id);field(j.collected==null?'—':duration(j.collected),(j.won??'—')+' 条入选');
+  field(j.spent==null?'—':num(j.spent)+' Token',j.loops+' 个 Loop'+(j.reserved?' · 预留 '+num(j.reserved):''));
+  const badge=node('span',lifeLabels[j.lifecycle]||'历史记录');badge.className='jobTag';badge.dataset.life=j.lifecycle;
+  item.firstElementChild.append(badge);item.dataset.job=j.id;item.dataset.label=[j.id,j.topic,badge.textContent].join(' ').toLowerCase();
+  const action=node('div','');action.className='tools';
+  const view=node('a',j.launch?'实时看板 →':'查看状态 →');view.className='openState';
+  view.href='/history/'+j.id;view.setAttribute('aria-label','查看'+j.topic+'任务状态');action.append(view);
+  if(j.launch){
+   const b=node('button',j.lifecycle==='pausing'?'正在暂停…':'暂停并保存');b.className='pauseTask';b.disabled=j.lifecycle==='pausing';
+   b.onclick=()=>pauseTask(j.id,j.launch,j.topic);action.append(b)
+  }
+  if(j.csv){const a=node('a',j.launch?'实时 CSV ↓':'入选 CSV ↓');a.href='/history/'+j.id+'.csv';a.download='';action.append(a)}
+  if(j.stage&&!j.xlsx){const a=node('a','阶段 XLSX ↓');a.href='/history/'+j.id+'.stage.xlsx';a.download='';action.append(a)}
+  if(j.xlsx){const a=node('a','保存 XLSX ↓');a.href='/history/'+j.id+'.xlsx';a.download='';action.append(a)}
+  if(j.errors){const a=node('a','异常日志 ↓');a.href='/history/'+j.id+'.errors.jsonl';a.download='';action.append(a)}
+  if(j.resumable&&!j.launch){const b=node('button','断点续跑');b.disabled=busy;b.onclick=()=>fill(j,true);action.append(b)}
+  item.append(action);
+  if(!busy&&(j.stop||j.unknown>0)){
+   const warning=node('div',[j.stop,j.unknown>0?num(j.unknown)+' 次请求回执未知，重发可能再次计费':''].filter(Boolean).join(' · '));
+   warning.className='reason';item.append(warning);
+  }
+  if(j.resumable&&j.remaining_topics?.length){
+   const next=node('div',(j.inferred?'可核对原需求并继续后续分类':'待执行分类')+' · '+j.remaining_topics.join('、'));
+   next.className='remaining';item.append(next);
+  }
+  if(j.lanes?.length&&!j.launch){const d=breakdown(j.lanes);d.open=expanded.has(j.id);item.append(d)}
+  $('past').append(item)
+ }
+ filterJobs();
+ if(selected){
+  $('base').value=selected;
+  if(!$('base').value){
+   $('base').add(new Option('已选任务不再可用，请重新选择',selected,true,true));
+   if(!$('confirm').hidden&&!pending)validate();
+  }
+ }
+}
+function showLive(s){
+ workId=s.job;
+ const live=busy&&s.launch;
+ if(live&&!s.progress.restoring){
+  const row=Array.from($('past').children).find(it=>it.dataset.job===s.job);
+  if(row){
+   row.children[1].firstElementChild.textContent=duration(s.progress.seconds);
+   row.children[1].lastElementChild.textContent=num(s.progress.count)+' 条入选';
+   row.children[2].firstElementChild.textContent=num(s.usage.tokens)+' Token';
+   row.children[2].lastElementChild.textContent=s.loops.length+' 个 Loop'+(s.usage.reserved_tokens?' · 预留 '+num(s.usage.reserved_tokens):'');
+  }
+ }
+ text('task',(s.mode==='demo'?'模拟 · ':'')+s.topic+' · '+(live?(s.pausing?'正在暂停':'运行中'):'最近一次'));
+ text('total','已入选 '+duration(s.progress.seconds));text('cost',num(s.usage.tokens)+' Token');
+ $('monitorLink').href=s.mode==='live'?'/history/'+s.job:'/monitor';
+ text('monitorLink',live?'实时看板 →':'查看状态 →');
+ show('pauseLive',!!live);
+ $('pauseLive').disabled=!!s.pausing;text('pauseLive',s.pausing?'正在暂停…':'暂停并保存');
+ $('pauseLive').onclick=()=>pauseTask(s.job,s.launch,s.topic);
+}
+function scheduleTick(){clearTimeout(scheduledTick);scheduledTick=setTimeout(tick,busy?1000:3000)}
+async function update(){
+ clearTimeout(scheduledTick);
+ try{
+ const info=await api('home');busy=info.active;
+ if(!indexTouched&&info.last_index)renderIndex(info.last_index,true);
+ show('campaignLink',!!info.campaign);
+ text('build',info.build||'');show('build',!!info.build);
+ const setup=info.model==='unconfigured';
+ text('model',setup?'未配置网关 · 可先离线演示':info.provider+' / '+info.model);
+ if(!current)text('billHint',setup?'真实寻源前请在终端执行 video-scout configure，再重新启动任务窗口。':'开始后使用 '+info.model+' 检索与核验，按回执计费。');
+ text('authHint','带 gid 只读所选页。'+(info.private_sheets?'已启用 Google 只读令牌。':'当前读取公开表，私有表可导出 XLSX 导入。'));
+ jobs(info.jobs);controls();show('active',info.monitor);
+ if(location.hash==='#history'&&window.scrollY<5)requestAnimationFrame(()=>$('history').scrollIntoView());
+ const link=location.hash.match(/^#resume=(\d{8}-\d{6}-[0-9a-f]{6})$/);
+ if(link&&busy)message('已有任务正在运行，请在暂停或结束后续跑。');
+ if(link&&!busy){
+  window.history.replaceState(null,'',location.pathname);
+  const entry=info.jobs.find(x=>x.id===link[1]&&x.resumable);
+  if(entry)fill(entry,true);
+  else message('未找到该任务可用的断点，请检查最近任务。');
+ }
+ if(info.monitor)showLive(await api('state'));
+ }catch(e){message('本机服务未连接。请在终端运行 video-scout 后打开新窗口。')}
+ scheduleTick();
+}
+async function tick(){
+ try{
+ const mark=await api('activity');
+ if(!!mark.job!==busy||busy&&mark.job!==workId){await update();return}
+ if(busy){
+  const state=await api('state');
+  if(!state.launch||state.job!==workId||state.pausing&&!$('pauseLive').disabled){await update();return}
+  showLive(state);
+ }
+ }catch{if(busy)message('暂时无法读取任务进度。')}
+ scheduleTick();
+}
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+if(matchMedia('(pointer: fine)').matches)$('prompt').focus({preventScroll:true});
+update();
+</script>
+</body></html>

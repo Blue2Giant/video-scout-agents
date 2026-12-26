@@ -1,0 +1,526 @@
+"""Bounded fan-out and single-writer commit. Workers never mutate the shared queue."""
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+from contextlib import contextmanager
+from copy import copy
+from types import SimpleNamespace
+import math, sqlite3, subprocess, threading
+import branches, capacity, unicodedata
+from memory import encode, KEYS, PAGE_SIZE
+from meter import current_loop, WaitBudget, StopBudget
+from review import (classify,detail_checks,known,matches,check_fatal,item_error,
+                    preview,verify_one,EVIDENCE_ERRORS)
+
+
+def clean(item):
+    return {k:v for k,v in item.items() if not k.startswith("_")}
+
+
+def review_size(cfg, need, free, per_lane):
+    """Amortize the fixed rubric for large hour targets without waiting to fill a batch."""
+    if need["short_seconds"]:
+        far = need["short_seconds"] >= 12 * cfg.get("avg_minutes",15) * 60
+        limit = 12 if cfg.get("bulk") and far else 8
+    else:
+        limit = 1 if need["missing"]==1 else max(2,2*need["missing"])
+    return min(12,free,limit,max(1,per_lane))
+
+
+class Coordinator:
+    def __init__(self,cfg,st,mem,team,index,log,progress,checkpoint,fetch,verify,sampler,visual,stop=None,on_accept=None):
+        self.stop=stop
+        self.on_accept=on_accept
+        self.cfg,self.st,self.mem,self.team,self.index=cfg,st,mem,team,index
+        self.log,self.progress,self.checkpoint=log,progress,checkpoint
+        self.fetch,self.verify,self.sampler,self.visual=fetch,verify,sampler,visual
+        self.statuses=Counter(r["status"] for r in st["records"])
+        self.authors=Counter(self.author_key(r) for r in st["records"] if r["status"]=="入选")
+        self.index_lock=threading.Lock()
+        self.encode_lock=threading.Lock()
+        self.path=mem.db.execute("PRAGMA database_list").fetchone()[2]
+
+    @staticmethod
+    def author_key(row):
+        author=" ".join(unicodedata.normalize("NFKC",row.get("author") or "").casefold().split())
+        return row.get("platform"),author
+
+    def limited(self,row):
+        limit=self.cfg.get("max_per_author",0)
+        if not limit:return False
+        key=self.author_key(row)
+        return not key[1] or self.authors[key]>=limit
+
+    def save(self):
+        with self.mem.db:self.mem.save(self.st)
+
+    def transition(self,key,job,operation=None,**updates):
+        """Publish a lane change only after both the queue and the snapshot commit."""
+        jobs=self.st["jobs"]
+        updated=jobs.copy()
+        if job is None:del updated[key]
+        else:updated[key]=job
+        with self.mem.db:
+            if operation:operation()
+            self.mem.save(dict(self.st,jobs=updated,**updates))
+        if job is None:del jobs[key]
+        else:jobs[key]=job
+        self.st.update(updates)
+
+    @contextmanager
+    def reader(self,lane):
+        token=current_loop.set(lane)
+        db=sqlite3.connect(self.path,timeout=10)
+        db.row_factory=sqlite3.Row
+        db.execute("PRAGMA query_only=ON")
+        try:yield SimpleNamespace(db=db,space=self.mem.space,job=self.mem.job)
+        finally:
+            db.close()
+            current_loop.reset(token)
+
+    def planning(self):
+        cfg,st,mem=self.cfg,self.st,self.mem
+        turn=st["turn"]+1
+        left=cfg["max_checks"]-len(st["records"])
+        cap=min(left,cfg.get("checks_per_round") or max(12,math.ceil(left/(cfg["rounds"]-turn+1))))
+        self.team.meter.turn=turn
+        stock=mem.supply()
+        pending=stock["pending"]
+        req={k:cfg[k] for k in ("topic","scope","must","exclude","count","platforms","channels",
+                                "min_seconds","max_seconds","total_seconds","vision")}
+        req.update({k:cfg[k] for k in ("languages","facets","max_per_author") if cfg.get(k)})
+        need=self.progress()
+        limits=capacity.window(cfg,need,stock,cap,left)
+        if pending<=limits["low"]:st["throttled"]=False
+        if pending>=limits["high"]:st["throttled"]=True
+        reuse=(not st.get("plan_input") and pending>0 and
+            ((st.get("throttled") and (cfg.get("bulk") or cfg.get("queue_high"))) or
+             (pending>=cap and pending>=max(5,3*need["missing"]) and not cfg["expand_each_round"]
+              and not limits["time_short"] and st.get("adaptive",{}).get("action")!="expand")))
+        chars=0
+        if reuse:
+            lanes=[dict(loop=i+1,focus="复用待核验候选",scheduled={}) for i in range(cfg["loops"])]
+            self.log("reuse_queue",round=turn,pending=pending)
+        else:
+            hist=mem.history()
+            base=dict(request=req,progress=need,memory=mem.context(hist),round=turn,
+                      inventory=stock,coverage=mem.diversity(),outcomes=dict(self.statuses),
+                      rounds_left=cfg["rounds"]-turn,checks_left=left)
+            data=st.get("plan_input") or branches.payload(cfg,st,mem,base)
+            cached=None
+            if data["request"].get("channels")!=cfg["channels"]:
+                # A durable receipt may predate a deployment/channel change.
+                # Reuse it without paying twice. schedule() limits it to the new routes.
+                meter=self.team.meter
+                cached=meter.cached(meter.key("planner",data))
+                if not cached:data=dict(data,request=dict(data["request"],channels=cfg["channels"]))
+            context=data["memory"]
+            chars=len(encode(context))
+            st["plan_input"]=data
+            self.save()
+            self.log("planner_context",round=turn,memory=context,chars=chars,progress=need)
+            plan=cached or self.team.decide("planner",data)
+            lanes=branches.schedule(cfg,st,mem,plan,hist)
+        st.pop("plan_input",None)
+        focus=" · ".join(dict.fromkeys(x["focus"] for x in lanes))
+        st["plans"].append(dict(round=turn,backlog=pending,context_chars=chars,
+                                focus=focus,branches=lanes,scheduled=lanes[0]["scheduled"]))
+        st.pop("tickets",None)
+        # Reservations released on reaching the target can leave numbering gaps.
+        # A later target increase must not reuse a larger, already committed ID.
+        st.update(turn=turn,cap=cap,used=0,phase="wave",jobs={},lanes=lanes,
+                  completed=[],reuse=reuse,next_n=max(st.get("next_n",1),len(st["records"])+1))
+        self.save()
+
+    def upgrade(self):
+        # A pre-parallel checkpoint has a single queue and at most one active batch.
+        s=self.st
+        lanes=[dict(loop=1,focus=s["plans"][-1]["focus"],scheduled=s.get("scheduled",{}))]
+        jobs={}
+        if s["batch"]:
+            jobs["1"]=dict(phase="visual" if s["phase"]=="visual" else "review",
+                           items=[dict(r,loop=1) for r in s["batch"]])
+        done=[] if s["phase"]=="search" else [[1,src] for src in lanes[0]["scheduled"]]
+        s.update(jobs=jobs,lanes=lanes,completed=done,reuse=not lanes[0]["scheduled"],
+                 phase="wave",next_n=len(s["records"])+len(s["batch"])+1)
+        self.save()
+
+    def search(self,lane,src):
+        scheduled={k:v for k,v in lane["scheduled"].items() if k in self.cfg["channels"]}
+        if src not in scheduled:raise RuntimeError("断点检索渠道与启用渠道不符")
+        plan={KEYS[k]:q["q"] for k,q in scheduled.items()}
+        plan["_direct"]=list(self.cfg["channels"])
+        plan["_platforms"]=self.cfg["platforms"]
+        pages={k:q["page"] for k,q in scheduled.items()}
+        where=dict(loop=lane["loop"],round=self.st["turn"])
+        try:
+            raw,notes=self.fetch(plan,pages,PAGE_SIZE,[src])
+            if not isinstance(raw,(list,tuple)) or not isinstance(notes,(list,tuple)):raise ValueError
+        except EVIDENCE_ERRORS+(subprocess.SubprocessError,RuntimeError) as exc:
+            check_fatal(exc)
+            item_error(self.log,"search",where,"search_error","渠道调用异常，跳过本页",source=src)
+            return [],dict(source=src,rows=0,note="渠道失败 调用异常")
+        rows=[r for r in raw if isinstance(r,dict) and r.get("source")==src and
+              isinstance(r.get("url"),str) and r["url"].strip() and
+              isinstance(r.get("hint"),str) and r["hint"].strip()]
+        note=next((x for x in notes if isinstance(x,dict) and x.get("source")==src),{})
+        # The adapter emits only enumerated failure labels, never subprocess stderr.
+        detail=note.get("note","")
+        if not isinstance(detail,str):detail="渠道失败 响应格式异常"
+        if note.get("failures") or detail.startswith(("渠道失败","部分异常")):
+            code="search_partial" if rows else "search_error"
+            item_error(self.log,"search",where,code,"部分引擎异常，保留有效结果" if rows else "渠道异常，跳过本页",
+                       source=src,failures=note.get("failures",[]),fallback=bool(note.get("fallback")))
+        if len(rows)!=len(raw):
+            item_error(self.log,"search",where,"search_invalid","跳过字段无效或来源不符的候选",
+                       source=src,count=len(raw)-len(rows))
+            if not rows:detail="渠道失败 无有效候选记录"
+        return rows,dict(note,source=src,rows=len(rows),note=detail)
+
+    def next_ticket(self,lane,src,counts,note):
+        """Bound page depth per direction; never speculate past a failed/duplicate-only page."""
+        attempt=lane.get("attempt",1)
+        if attempt>=self.cfg.get("prefetch_pages",1) or note.get("note","").startswith("渠道失败"):return
+        previous=lane["scheduled"][src]
+        fresh=counts.get("unique",0)
+        fraction=fresh/max(1,fresh+counts.get("duplicates",0))
+        pages=lane.get("more",[])[:]
+        if fresh and fraction>=self.cfg["min_novelty"] and (src!="Agent Reach" or previous["page"]<3):
+            pages.append(dict(previous,page=previous["page"]+1,strategy="高新增续页"))
+        if not pages:return
+        query=pages.pop(0)
+        return dict(loop=lane["loop"],scheduled={src:query},attempt=attempt+1,more=pages)
+
+    def ingest(self,lane,src,result):
+        s,mem=self.st,self.mem
+        num=lane["loop"]
+        raw,note=result
+        query=dict(lane["scheduled"][src],loop=num)
+        with mem.db:
+            counts=mem.ingest(s["turn"],{src:query},raw,[note])
+            s["stats"]=dict(Counter(s["stats"])+counts)
+            s["completed"].append([num,src])
+            # A ticket remains at the head of its lane until its results commit.
+            queue=s["tickets"][src]
+            queue.pop(0)
+            following=self.next_ticket(lane,src,counts,note)
+            if following:queue.append(following)
+            probe=mem.db.execute("SELECT MAX(id) FROM probes WHERE job=? AND turn=?",
+                                 (mem.job,s["turn"])).fetchone()[0]
+            mem.save(s)
+        self.log("retrieval",round=s["turn"],loop=num,pages={src:query["page"]},
+                 channels=[note],pending=mem.pending(),probe=probe,q=query["q"],
+                 page=query["page"],strategy=query["strategy"],**counts)
+
+    def review(self,lane,items,pages_checked):
+        with self.reader(lane) as reader:
+            if not pages_checked:
+                return detail_checks(self.cfg,reader,items,self.verify,self.log)
+            return classify(self.cfg,self.team,reader,items,limited=self.limited,log=self.log)
+
+    def inspect(self,lane,item):
+        with self.reader(lane) as reader:
+            row=dict(item)
+            if row.pop("_restore",False) and self.cfg["vision"]=="strict":
+                fresh=verify_one(self.verify,row,True,self.log)
+                if fresh["status"]!="原页通过" or any(fresh.get(k)!=row.get(k) for k in
+                        ("uid","title","seconds","author","description","channel_id")):
+                    row.update(status="待核验",reason="断点恢复时页面或证据改变")
+                    return row,None
+                if "_preview" in fresh:row["_preview"]=fresh["_preview"]
+            frames,label=preview(self.sampler,row,self.log) if self.cfg["vision"]=="strict" else ([],"")
+            # Share only the immutable model and the briefly locked ANN lookup.
+            # Each worker uses a dedicated read connection. No locks around network I/O.
+            view=copy(self.index)
+            view.mem=reader
+            def encode_frames(frames):
+                with self.encode_lock:return self.index.encode(frames)
+            nearest=view.nearest
+            def lookup(*args):
+                with self.index_lock:return nearest(*args)
+            view.encode,view.nearest=encode_frames,lookup
+            fp=self.visual(self.cfg,self.team,view,row,frames,label,self.log)
+            return row,fp
+
+    def needs_recheck(self,row,fp):
+        if row["status"]!="入选":return False
+        if known(self.mem,row):
+            row.update(status="重复",reason="提交前原页 ID 已入选")
+        elif fp:
+            with self.index_lock:near=self.index.nearest(row,*fp)
+            cleared={m["uid"] for m in row.get("arbitration",[]) if m["verdict"]=="different"}
+            return any(x["uid"] not in cleared for x in near)
+        elif self.cfg["vision"]=="metadata":
+            from fingerprints import title_matches
+            for old in self.mem.db.execute("SELECT * FROM accepted WHERE space=? AND seconds BETWEEN ? AND ?",
+                    (self.mem.space,row["seconds"]-2,row["seconds"]+2)):
+                if title_matches(row,old):
+                    row.update(status="疑似重复",duplicate_of=old["uid"])
+                    break
+        return False
+
+    def commit(self,lane,item,fp=None):
+        s,mem=self.st,self.mem
+        row=clean(item)
+        if self.progress()["met"] and row["status"] in ("入选","原页通过"):
+            row.update(status="初审备选",visual="已达标，保留候选")
+        if row["status"]=="入选" and matches(mem,row):
+            row.update(status="历史排除",reason="提交前 ID 命中历史基线")
+        if row["status"]=="入选" and self.limited(row):
+            row.update(status="作者限额",reason="作者未知或该站点同一作者已达本任务上限")
+        if self.needs_recheck(row,fp):
+            self.log("stage",loop=lane,stage="visual",detail="最新索引出现近邻，重新判重")
+            return False
+        self.log("stage",loop=lane,stage="commit",detail="核对最新 ID 与指纹")
+        key=str(lane)
+        job=s["jobs"][key]
+        group=[x for x in job["items"] if x["n"]!=row["n"]]
+        if len(group)!=len(job["items"])-1:
+            raise RuntimeError("断点中的候选编号缺失或重复，已暂停写入")
+        accepted=row["status"]=="入选"
+        def write():
+            mem.record(row)
+            if row["status"]=="初审备选":mem.release(row)
+            else:mem.mark(row)
+            if accepted and fp:self.index.remember(row,*fp,publish=False)
+        self.transition(key,dict(job,items=group) if group else None,write,used=s["used"]+1)
+        # The report and display must not include a row if SQLite rolled it back.
+        s["records"].append(row)
+        if accepted and self.on_accept:self.on_accept(row)
+        self.statuses[row["status"]]+=1
+        if accepted:self.authors[self.author_key(row)]+=1
+        if accepted and fp:
+            with self.index_lock:self.index.add(row["uid"],fp[1])
+        self.log("gate",loop=lane,progress=self.progress(),pending=mem.pending(),checked=len(s["records"]),
+                 n=row["n"],result="历史重复" if row["status"]=="历史排除" else row["status"],won=int(accepted),probe=row["probe"],
+                 seconds=row.get("seconds",0) if accepted else 0,platform=row.get("platform",""),author=row.get("author",""))
+        self.checkpoint()
+        return True
+
+    def restrict_routes(self):
+        """Drop obsolete tool tickets on resume, preserving probes and claimed reviews."""
+        s=self.st
+        enabled=set(self.cfg["channels"])
+        changed=False
+        def allowed(lane):
+            nonlocal changed
+            current=lane
+            for field in ("scheduled","spares"):
+                queries=lane.get(field,{})
+                if queries.keys()-enabled:
+                    changed=True
+                    current={**current,field:{k:v for k,v in queries.items() if k in enabled}}
+            return current
+        lanes=[allowed(lane) for lane in s["lanes"]]
+        if "tickets" in s:
+            queues={src:[allowed(ticket) for ticket in queue] for src,queue in s["tickets"].items()
+                    if src in enabled}
+            changed=changed or len(queues)!=len(s["tickets"])
+            if changed:s["tickets"]=queues
+        if changed:
+            s["lanes"]=lanes
+            self.save()
+
+    def wave(self):
+        s,mem,cfg=self.st,self.mem,self.cfg
+        turn=s["turn"]
+        self.team.meter.turn=turn
+        if s["phase"]!="wave":self.upgrade()
+        self.restrict_routes()
+        lanes=s["lanes"]
+        jobs=s["jobs"]
+        if "tickets" not in s:
+            queues=s["tickets"]={}
+            for k,src in enumerate(cfg["channels"]):
+                order=lanes[k%len(lanes):]+lanes[:k%len(lanes)]
+                queues[src]=[]
+                for lane in order:
+                    if src not in lane["scheduled"] or [lane["loop"],src] in s["completed"]:continue
+                    spare=lane.get("spares",{}).get(src)
+                    queues[src].append(dict(loop=lane["loop"],scheduled=lane["scheduled"],more=[spare] if spare else []))
+            self.save()
+        queues=s["tickets"]
+        executed=Counter(r.get("loop",1) for r in s["records"][-s["used"]:] if r["round"]==turn) if s["used"] else Counter()
+        review_limit=cfg.get("review_workers",2)
+        visual_limit=cfg.get("vision_workers",2)
+        left=cfg["max_checks"]-len(s["records"])
+        bounds=capacity.window(cfg,self.progress(),mem.supply(),s["cap"],left)
+        regulate=cfg.get("bulk",False) or bool(cfg.get("queue_high"))
+        high,low=bounds["high"],bounds["low"]
+        self.log("assignment",round=turn,branches=lanes,pending=mem.pending(),
+                 waiting={k:len(v) for k,v in queues.items()})
+        # Only clean records enter the checkpoint. Signed storyboard URLs stay here.
+        cache={}
+        active={}
+        paused=None
+        def done_search():
+            return (not any(queues.values()) or blocked) and not any(v[0]=="search" for v in active.values())
+        def free_checks():
+            return s["cap"]-s["used"]-sum(len(j["items"]) for j in jobs.values())
+        def stage(lane,phase,text):
+            self.log("stage",loop=lane,stage=phase,detail=text)
+        def report(reason,refresh=False):
+            workers={v[1] for v in active.values() if v[0]!="search"}
+            work=[dict(loop=int(k),phase=j["phase"],count=len(j["items"]),running=int(k) in workers)
+                  for k,j in jobs.items()]
+            inflight=sum(j["count"] for j in work)
+            extra=dict(diversity=mem.diversity()) if refresh else {}
+            self.log("queue",round=turn,jobs=work,high=high,low=low,reason=reason,
+                inflight=inflight,active_checks=sum(j["count"] for j in work if j["running"]),
+                remaining_checks=max(0,cfg["max_checks"]-len(s["records"])-inflight),**mem.supply(),**extra)
+        def finish(num,row,fp=None):
+            if self.commit(num,row,fp):
+                executed[num]+=1
+                cache.pop(row["n"],None)
+        report("分配检索与审核任务",True)
+        with ThreadPoolExecutor(3) as tools, ThreadPoolExecutor(review_limit) as initial, ThreadPoolExecutor(visual_limit) as final:
+            while True:
+                if self.stop and self.stop.is_set() and (not paused or isinstance(paused,WaitBudget)):
+                    paused=StopBudget("已按要求停止，保留断点")
+                met=self.progress()["met"]
+                resources={v[2] for v in active.values() if v[0]=="search"}
+                if paused and not active:
+                    if isinstance(paused,WaitBudget):
+                        paused=None  # Peers settled. Recheck before spending the unused part.
+                    else:
+                        report("任务暂停，保留断点",True)
+                        raise paused
+                pending=mem.pending()
+                if regulate and pending>=high:s["throttled"]=True
+                elif pending<=low:s["throttled"]=False
+                blocked=regulate and s.get("throttled",False)
+                next_round=(turn<cfg["rounds"] and left>s["cap"])
+                lookahead=cfg.get("bulk") and next_round and (self.progress()["short_seconds"] or self.progress()["missing"]>1)
+                reason=""
+                if met:reason="已达标，停止派单"
+                elif paused:reason="等待在途调用结算"
+                elif blocked:reason=f"库存已达高水位，降至 {low} 条后补搜"
+                elif free_checks()<=0 and not lookahead:reason="本轮核验名额已分配"
+                elif not any(queues.values()):reason="优先消化库存" if s["reuse"] else "本轮可用查询已执行完"
+                if not reason:
+                    for src,queue in queues.items():
+                        if queue and src not in resources:
+                            branch=queue[0]
+                            query=branch["scheduled"][src]
+                            self.log("tool",loop=branch["loop"],source=src,active=1,waiting=len(queue)-1,
+                                     q=query["q"],page=query["page"],strategy=query["strategy"])
+                            active[tools.submit(self.search,branch,src)]=("search",branch,src)
+                if not met and not paused and free_checks()>0:
+                    available=[l["loop"] for l in lanes if str(l["loop"]) not in jobs]
+                    for num in available:
+                        if free_checks()<=0:break
+                        # Reserve room for other branches whose tool calls are still in flight.
+                        if not done_search() and not any(ln==num for ln,_ in s["completed"]) and not cfg.get("bulk"):continue
+                        need=self.progress()
+                        if not need["short_seconds"] and need["missing"]<=1 and jobs:break
+                        size=review_size(cfg,need,free_checks(),math.ceil(s["cap"]/len(lanes)))
+                        if not done_search():
+                            spent=executed[num]
+                            size=min(size,math.ceil(s["cap"]/len(lanes))-spent)
+                            if size<1:continue
+                        tasks=mem.take(size,num,turn)
+                        if not tasks and (done_search() or (cfg.get("bulk") and mem.pending())):
+                            # Do not borrow another lane's new candidates while it is still busy.
+                            tasks=mem.take(size,exclude_turn=turn)
+                            if not tasks and not jobs and done_search():tasks=mem.take(size)
+                        if not tasks:continue
+                        for n,row in enumerate(tasks,s["next_n"]):
+                            row.update(n=n,round=turn,loop=num)
+                        self.transition(str(num),dict(phase="review",items=tasks),
+                                        lambda:mem.claim(tasks),next_n=s["next_n"]+len(tasks))
+                        stage(num,"queued",f"已领取 {len(tasks)} 条候选")
+                busy={v[1] for v in active.values() if v[0]!="search"}
+                used=Counter(v[0] for v in active.values())
+                for key,job in list(jobs.items()):
+                    num=int(key)
+                    if num in busy or paused:continue
+                    if job["phase"]=="review":
+                        if met:
+                            def release():
+                                for r in job["items"]:mem.release(r)
+                            self.transition(key,None,release)
+                            continue
+                        if used["review"]<review_limit:
+                            checked=job.get("pages_checked",False)
+                            stage(num,"review",("主题初审" if checked else "原页与时长核验")+f' · {len(job["items"])} 条')
+                            active[initial.submit(self.review,num,job["items"],checked)]=("review",num,checked)
+                            used["review"]+=1
+                        continue
+                    for row in list(job["items"]):
+                        n=row["n"]
+                        if row["status"]=="原页通过" and matches(mem,row):
+                            row.update(status="历史排除",reason="复审前 ID 命中历史基线")
+                        if row["status"]=="原页通过" and self.limited(row):
+                            row.update(status="作者限额",reason="作者未知或该站点同一作者已达本任务上限")
+                        if row["status"]!="原页通过" or met:
+                            finish(num,row)
+                            continue
+                        if used["visual"]<min(visual_limit,max(1,self.progress()["missing"]) if not self.progress()["short_seconds"] else visual_limit):
+                            item=cache.get(n,dict(row,_restore=True))
+                            label="预览复审与去重" if cfg["vision"]=="strict" else "标题与 ID 去重"
+                            stage(num,"visual" if cfg["vision"]=="strict" else "commit",f"{label} · #{n}")
+                            active[final.submit(self.inspect,num,item)]=("visual",num,n)
+                            used["visual"]+=1
+                        break
+                report(reason or ("工具正在检索" if any(v[0]=="search" for v in active.values()) else "等待工具空位"))
+                if not active:
+                    if jobs:continue
+                    if not met and free_checks()>0 and mem.pending():continue
+                    break
+                ready=wait(active,return_when=FIRST_COMPLETED).done
+                for f in list(active):
+                    if f not in ready:continue
+                    kind,num,ref=active.pop(f)
+                    try:result=f.result()
+                    except Exception as exc:
+                        # A failed worker never discards another lane's paid response.
+                        if paused is None or isinstance(paused,WaitBudget):paused=exc
+                        continue
+                    if kind=="search":
+                        self.ingest(num,ref,result)
+                        self.log("tool",loop=num["loop"],source=ref,active=0,waiting=len(queues[ref]))
+                    elif kind=="review" and not ref:
+                        # Persist the exact metadata and order before a model request.
+                        # A process crash after receipt can then reuse that decision.
+                        cache.update({r["n"]:r for r in result})
+                        self.transition(str(num),dict(phase="review",pages_checked=True,
+                                                      items=[clean(r) for r in result]))
+                    elif kind=="review":
+                        for r in result:
+                            if r["n"] in cache:cache[r["n"]].update(r)
+                        self.transition(str(num),dict(phase="visual",items=[clean(r) for r in result]))
+                    else:
+                        finish(num,*result)
+        report("本轮结算",True)
+        rows=mem.queries(turn)
+        metrics=[]
+        this_round=s["records"][-s["used"]:] if s["used"] else []
+        for lane in lanes:
+            num=lane["loop"]
+            q=[x for x in rows if x["round"]==turn and x["loop"]==num]
+            checked=[r for r in this_round if r["round"]==turn and r.get("loop",1)==num]
+            # Separate throughput of a worker from yield of the queries it originated.
+            won=sum(r["status"]=="入选" for r in checked)
+            metrics.append(dict(loop=num,focus=lane["focus"],valid=sum(r["valid"] for r in q),
+                           fresh=sum(r["fresh"] for r in q),executed=len(checked),accepted=won,
+                           checked=len(checked) if s["reuse"] else sum(r["checked"] for r in q),
+                           won=won if s["reuse"] else sum(r["won"] for r in q),
+                           failed=bool(q) and all(r["note"].startswith("渠道失败") for r in q)))
+        if s["reuse"]:s.pop("branch_round",None)
+        else:s["branch_round"]=sorted({num for num,src in s["completed"]})
+        feedback=branches.feedback(cfg,s,metrics,mem.pending())
+        if self.progress()["met"]:feedback=dict(action="stop",reason="条数和累计时长均已达标")
+        s["phase"]="plan"
+        s["plans"][-1].update(checked=s["used"],progress=self.progress(),metrics=metrics,feedback=feedback)
+        self.save()
+        self.log("round_end",round=turn,progress=self.progress(),metrics=metrics,**feedback)
+        return feedback
+
+    def run(self):
+        while self.st["phase"]!="plan" or (not self.progress()["met"] and len(self.st["records"])<self.cfg["max_checks"]):
+            if self.stop and self.stop.is_set():raise StopBudget("已按要求停止，保留断点")
+            if self.st["phase"]=="plan":
+                if self.st["turn"]>=self.cfg["rounds"]:return "达到检索轮数上限"
+                self.planning()
+            feedback=self.wave()
+            if feedback["action"]=="stop":return feedback["reason"]
+        return "数量与累计时长均达标" if self.progress()["met"] else "达到原页核验预算"

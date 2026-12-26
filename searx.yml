@@ -1,0 +1,20 @@
+use_default_settings:
+  engines:
+    keep_only: [youtube, bing videos, duckduckgo, duckduckgo videos, google videos, brave.videos, vimeo, bilibili, wikicommons.videos]
+search:
+  formats: [html, json]
+  safe_search: 1
+server:
+  bind_address: "127.0.0.1"
+  limiter: false
+  image_proxy: false
+outgoing:
+  request_timeout: 6.0
+  max_request_timeout: 9.0
+  # brave.videos references the base "brave" network, whose general engine
+  # is intentionally absent from keep_only.
+  networks:
+    brave: {}
+engines:
+  - name: bilibili
+    disabled: false

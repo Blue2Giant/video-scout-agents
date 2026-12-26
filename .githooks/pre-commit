@@ -1,0 +1,3 @@
+#!/bin/sh
+# Optional local check of staged content. Does not read a credentials file.
+exec python3 -I -B scripts/check_release.py

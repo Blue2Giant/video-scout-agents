@@ -1,0 +1,50 @@
+name: 复现问题
+description: 报告程序异常、判断偏差、计费或导出问题。
+title: "[问题] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这里的内容会公开。请用虚构样例复现，不要上传日志原件、搜索结果、任务库、密钥或私人链接。
+        涉及安全漏洞或敏感数据泄露时，请改用仓库根目录 SECURITY.md 中的私下报告渠道。
+  - type: input
+    id: environment
+    attributes:
+      label: 运行环境
+      placeholder: "版本或提交号、操作系统及架构、Python 版本、启动方式"
+    validations:
+      required: true
+  - type: dropdown
+    id: stage
+    attributes:
+      label: 问题发生在哪一步？
+      options:
+        - 安装与配置
+        - 需求解析与规划
+        - 历史导入与去重
+        - 检索与原页核验
+        - 元信息初审与画面复审
+        - Token 与费用
+        - 看板、暂停与续跑
+        - CSV 与 Excel 导出
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 最小复现步骤
+      description: 优先提供离线复现方法及匿名输入。无需再次发起付费任务。
+      placeholder: |
+        1. 打开离线演示
+        2. 切换到一个分支
+        3. 观察显示的累计时长
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 期望与实际结果
+      description: 如有报错，只摘录必要的错误码和已脱敏的短消息。计费问题请区分已结算和预留用量。
+    validations:
+      required: true

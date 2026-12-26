@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Video Scout · 多分类监控</title>
+<style>
+:root{--ink:#112c40;--muted:#536b7c;--teal:#00796d;--mint:#dff5ef;--line:#d7e2e9;--bg:#f1f6f9;--blue:#245a9c;--warn:#934909;color-scheme:light}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+header{background:#fff;border-bottom:1px solid var(--line)}
+.wrap{width:min(calc(100% - 64px),1430px);margin:auto}
+.row,.brand,.tag,.bar,.switches{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.bar{min-height:64px;padding:10px 0;gap:16px}
+.brand{font-size:19px;font-weight:730;letter-spacing:-.5px}
+.push{margin-left:auto}
+h1,h2,h3,p,dl,dd{margin:0}
+h1{font-size:clamp(22px,2.1vw,31px);line-height:1.3;letter-spacing:-.035em}
+h2{font-size:17px}
+h3{font-size:18px;letter-spacing:-.02em}
+.title{margin:22px 0 14px;justify-content:space-between}
+p,small,footer,dt,.sub{font-size:13px;color:var(--muted)}
+strong,b,dd{font-weight:650}
+button,a{font:inherit;color:var(--teal);cursor:pointer;font-size:13px;font-weight:550;text-decoration:none}
+button{border:1px solid var(--line);background:white;padding:6px 12px;border-radius:8px}
+button:hover,a:hover{color:#004e48;text-decoration:underline}
+button[aria-pressed=true]{color:white;background:var(--teal);border-color:var(--teal)}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:3px solid #d37a08;outline-offset:2px}
+.primary{background:var(--teal);color:#fff;padding:8px 15px;border-radius:8px;white-space:nowrap}
+.primary:hover{background:#005d54;color:white;text-decoration:none}
+#pauseActive{color:#8a3d0a;border:1px solid #e6b383;background:#fff6ec;padding:7px 12px;border-radius:8px}
+.tag{border-radius:16px;padding:4px 11px;font-size:12px;font-weight:600;background:#edf3f7;color:#48616f;gap:6px}
+.tag:before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor}
+[data-state=running],[data-state=finished],[data-state=met]{background:var(--mint);color:var(--teal)}
+[data-state=running]:before,[data-state=exporting]:before{animation:pulse 1.4s ease-in-out infinite}
+[data-state=interrupted],[data-state=stopped],[data-state=partial],[data-state=offline],.alert{background:#fff1e1;color:var(--warn)}
+[data-state=exporting],[data-state=starting]{color:var(--blue);background:#e9f2ff}
+@keyframes pulse{50%{opacity:.32}}
+.panel{background:white;border:1px solid var(--line);border-radius:15px;box-shadow:0 3px 10px #123a4f06;min-width:0;overflow:hidden}
+.title p{margin-top:5px}
+#title,#model,.note,#statusNote,.sub,.alert,h3,dd{overflow-wrap:anywhere}
+#model{max-width:40%}
+.alert,.empty{padding:13px 17px;border-radius:10px;margin:13px 0;font-size:13px}
+.empty{background:white;color:var(--muted);border:1px dashed var(--line)}
+#overall{background:linear-gradient(110deg,#e0f6ef,#fff 78%);border-color:#c5dfdf}
+.metrics{display:grid;grid-template-columns:1.48fr 1.16fr 1.13fr 1fr 1fr;padding:18px 0}
+.metrics>div{padding:0 clamp(12px,1.55vw,24px);min-width:0}
+.metrics>div+div{border-left:1px solid #cddee1}
+.metrics dd{font-size:clamp(19px,2.1vw,30px);letter-spacing:-.035em;line-height:1.3;margin:5px 0 4px}
+.metrics dd span{font-size:14px}
+#duration{font-size:clamp(26px,2.8vw,41px);line-height:1;color:#00665b}
+#percent{color:var(--teal)}
+.metrics small,.stats dt{font-size:12px}
+.band{padding:10px 20px;background:#ffffffa8;border-top:1px solid var(--line);font-size:13px;gap:8px 15px}
+.band b{color:var(--blue)}
+#statusNote{color:var(--muted);margin:10px 0 0;font-size:13px}
+#categories{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin:15px 0}
+.category{display:flex;flex-direction:column;padding:15px 17px;gap:10px}
+.category.active{border-color:#58a89d;box-shadow:0 0 0 2px #53b5ac17}
+.category .row{justify-content:space-between;gap:4px}
+.category .time{font-size:clamp(19px,1.8vw,26px);line-height:1.3;color:var(--teal);letter-spacing:-.025em}
+.category .rate{font-weight:650;font-size:13px;color:var(--teal)}
+progress{appearance:none;display:block;width:100%;border:0;border-radius:99px;overflow:hidden;height:7px;background:#e5eef2;color:var(--teal);margin:7px 0}
+progress::-webkit-progress-bar{background:#e5eef2}
+progress::-webkit-progress-value{background:var(--teal);border-radius:99px;transition:width .45s}
+progress::-moz-progress-bar{background:var(--teal);border-radius:99px}
+#overallBar{margin:0;border-radius:0;height:6px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:7px 10px;padding-top:10px;border-top:1px solid #e6edf1}
+.stats dd{font-size:15px}
+.note{font-size:12px;color:var(--warn)}
+.retry{font-size:12px;color:var(--blue);overflow-wrap:anywhere}
+.resume{display:block;padding:7px;text-align:center;background:var(--mint);border-radius:8px}
+.actions{margin-top:auto}
+.actions button{padding:5px 10px}
+#lanes .heading{padding:13px 18px;gap:10px}
+#follow{padding:5px 10px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap}
+th,td{text-align:right;padding:9px 15px;border-top:1px solid #e3ebef}
+thead th{font-weight:550;background:#edf4f7;color:#435e6e}
+tr>:first-child{text-align:left;padding-left:20px;position:sticky;left:0;background:white}
+thead tr>:first-child{background:#edf4f7}
+tbody tr[data-planner=true]> *{color:var(--blue);background:#f3f7fc}
+tr>:nth-child(2){text-align:left}
+tbody tr>:nth-child(4){font-weight:650;color:var(--teal)}
+tbody tr>:nth-child(6){font-weight:650}
+tr>:last-child{padding-right:20px}
+#laneEmpty{padding:18px 20px}
+footer{line-height:1.75;margin:14px 2px 28px}
+@media(max-width:1090px){#categories{grid-template-columns:repeat(2,minmax(0,1fr))}.wrap{width:calc(100% - 36px)}.category .time{font-size:24px}.category .row{gap:8px}.metrics>div{padding:0 12px}.metrics small{font-size:11px}}
+@media(max-width:820px){.metrics{grid-template-columns:1fr 1fr;row-gap:14px}.metrics>div:first-child{grid-column:1/-1}.metrics>div:nth-child(even){border:0}.metrics dd{font-size:21px}.metrics>div{padding:0 17px}.metrics small{font-size:12px}#duration{font-size:36px}.bar{gap:10px}.bar #model{order:3;max-width:unset;width:100%}.bar #connection{margin-left:auto}.title{margin-top:14px}.heading .push{margin:0}.band{gap:6px 14px;padding-inline:16px}#categories{gap:10px}.category{padding:13px}.category .time{font-size:21px}.category .sub,.category small{font-size:12px}}
+@media(max-width:560px){.wrap{width:calc(100% - 24px)}#categories{grid-template-columns:1fr}.category{gap:8px}.category .time{font-size:24px}.stats{grid-template-columns:1fr 1fr}.bar{gap:8px}.bar .brand{font-size:17px}.bar #model{font-size:12px}h1{font-size:22px}.metrics dd{font-size:19px}.metrics>div{padding:0 12px}.primary{display:block;text-align:center;width:100%}.title{gap:12px}th,td{padding:8px 10px}tr>:first-child{padding-left:12px}#lanes .heading{padding-inline:12px}}
+@media(prefers-reduced-motion:reduce){*,*:before{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header><div class="wrap bar">
+  <div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect width="32" height="32" rx="10" fill="#00796d"/><circle cx="14" cy="14" r="8.3" stroke="#fff" stroke-width="2"/><path d="M12.5 10.6v6.8l5.7-3.4z" fill="#fff"/><path d="m20 20 5.5 5.5" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>Video Scout</div>
+  <span id="model" class="sub"></span>
+  <span id="connection" class="tag push" role="status">正在连接</span>
+  <span id="sync" class="sub"></span>
+  <button id="pauseActive" hidden>暂停并保存</button><a href="/">任务首页</a>
+</div></header>
+<main class="wrap">
+  <div id="pauseNote" role="status" class="alert" hidden></div>
+  <noscript>请启用 JavaScript 以获取实时进度。</noscript>
+  <div class="title row">
+    <div><h1 id="title">多分类寻源监控</h1>
+    <p><span id="platform"></span>　各类独立验收，超出目标的时长不抵扣其他分类的缺口。</p></div>
+    <a id="monitor" class="primary" href="/monitor" hidden>查看当前 Loop 与流程 →</a>
+  </div>
+  <div id="alert" class="alert" role="alert" hidden></div>
+  <div id="loading" class="empty">等待任务数据…</div>
+  <div id="content" hidden>
+    <section id="overall" class="panel" aria-label="整体用量与进度">
+      <dl class="metrics">
+        <div><dt>实际入选整片时长</dt><dd id="duration"></dd><small id="accepted"></small></div>
+        <div><dt>分项目标缺口</dt><dd id="gap"></dd><small id="target"></small></div>
+        <div><dt>达标进度</dt><dd id="percent"></dd><small id="met"></small></div>
+        <div><dt>已结算 Token</dt><dd id="spent"></dd><small id="reserved"></small></div>
+        <div><dt>已结算估算费用</dt><dd id="usd"></dd><small id="reservedUsd"></small></div>
+      </dl>
+      <div class="row band"><b id="budgetMode"></b><span id="availableBudget"></span></div>
+      <progress id="overallBar" max="1" value="0" aria-label="按分类上限计算的总进度"></progress>
+      <div class="row band">
+        <strong>历史排重</strong><span>作品记录行 <b id="work_rows"></b></span>
+        <span>作品 <b id="works"></b></span><span>规范名及变体 <b id="aliases"></b></span>
+        <span>视频 ID <b id="indexed"></b></span><span id="startTime" class="sub push"></span>
+      </div>
+    </section>
+    <p id="statusNote" hidden></p>
+    <div id="categories" aria-label="各分类独立进度"></div>
+    <section class="panel" id="lanes">
+      <div class="row heading">
+        <h2 id="laneTitle">各 Loop 执行明细</h2>
+        <span id="laneSub" class="sub"></span>
+        <button class="push" id="follow" hidden>跟随当前任务</button>
+      </div>
+      <div class="scroll" id="laneScroll" role="region" aria-label="执行分支时长与用量" tabindex="0" hidden>
+        <table><thead><tr><th scope="col">执行单元</th><th scope="col">阶段</th><th scope="col">入选条数</th><th scope="col">入选时长</th><th scope="col">时长贡献</th><th scope="col">已结算 Token</th><th scope="col">Token 占比</th><th scope="col">预留 Token</th><th scope="col">估算费用</th></tr></thead>
+        <tbody id="laneRows"></tbody></table>
+      </div>
+      <p id="laneEmpty">等待分支明细…</p>
+    </section>
+    <footer>时长为去重后正式入选的视频整片时长，按时、分、秒显示。金额按已结算的模型回执估算，以网关账单为准。全局 Planner 单独列账。分支占比按所选分类合计计算。<br>每秒自动刷新。关闭页面不会停止任务，横线表示暂无数据或不适用。</footer>
+  </div>
+</main>
+<template id="category">
+  <article class="panel category">
+    <div class="row"><h3></h3><span class="tag"></span></div>
+    <div>
+      <div class="row"><strong class="time"></strong><span class="rate"></span></div>
+      <progress max="1" value="0"></progress>
+      <div class="row"><small class="target"></small><small class="gap"></small></div>
+    </div>
+    <dl class="stats">
+      <div><dt>入选 / 核验（条）</dt><dd class="count"></dd></div><div><dt>已结算 Token</dt><dd class="spent"></dd></div>
+      <div><dt>估算费用</dt><dd class="cost"></dd></div><div><dt>预留 Token</dt><dd class="held"></dd></div>
+    </dl>
+    <div class="note" hidden></div>
+    <div class="retry" hidden></div>
+    <div class="row actions"><button aria-controls="lanes">分支明细</button><a hidden>保存 XLSX ↓</a><a class="taskState" hidden>查看状态 →</a></div>
+    <div class="row"><a class="csv" hidden>实时 CSV ↓</a><a class="interim" hidden>阶段 XLSX ↓</a></div>
+    <a class="resume" hidden>查看断点并续跑 →</a>
+  </article>
+</template>
+<script>
+'use strict';
+const missing='—';
+const valid=v=>typeof v==='number' && Number.isFinite(v) && v>=0;
+const num=v=>valid(v)?v.toLocaleString('zh-CN'):missing;
+const money=v=>valid(v)?'$'+v.toLocaleString('en-US',{minimumFractionDigits:6,maximumFractionDigits:6}):missing;
+function hms(v){
+  if(!valid(v))return missing;
+  const seconds=Math.floor(v);
+  return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(x=>String(x).padStart(2,'0')).join(':');
+}
+function pct(v){
+  if(!valid(v))return missing;
+  if(v>0&&v<.0001)return '<0.01%';
+  if(v<1&&v>.9999)return '>99.99%';
+  return (v*100).toFixed(2)+'%';
+}
+function ratio(part,total){return valid(part)&&valid(total)&&total>0?Math.min(1,part/total):null}
+function goal(t){
+  const ratioDone=ratio(t.seconds,t.target_seconds);
+  return {done:ratioDone,short:ratioDone===null?null:Math.max(0,t.target_seconds-t.seconds)};
+}
+function aggregate(tasks){
+  const sum=values=>values.length&&values.every(valid)?values.reduce((a,b)=>a+b,0):null;
+  const result={};
+  for(const k of ['seconds','count','checked','tokens','usd','reserved_tokens','reserved_usd'])result[k]=sum(tasks.map(t=>t[k]));
+  const gaps=tasks.map(t=>goal(t).short);
+  result.target=sum(tasks.map(t=>t.target_seconds>0?t.target_seconds:null));
+  result.gap=sum(gaps);
+  result.met=result.gap===null?null:gaps.filter(x=>x===0).length;
+  result.completion=result.gap===null?null:ratio(result.target-result.gap,result.target);
+  return result;
+}
+const $=id=>document.getElementById(id);
+function put(node,value){
+  const text=value==null?missing:String(value);
+  if(node.textContent!==text)node.textContent=text;
+}
+const set=(id,value)=>put($(id),value);
+const states={waiting:'等待调度',starting:'准备中',running:'运行中',finished:'已结束',stopped:'已暂停',partial:'未达标',exporting:'正在导出',interrupted:'已中断',met:'已达标',offline:'连接中断'};
+const stages={idle:'待命',plan:'规划',queued:'排队',search:'检索',review:'元信息初审',visual:'画面复审',retry:'模型重试',commit:'去重提交',done:'完成',stop:'停止'};
+function badge(node,state){
+  put(node,Object.hasOwn(states,state)?states[state]:'状态未知');
+  node.dataset.state=state||'unknown';
+}
+function stamp(time){
+  if(!time)return '';
+  const d=new Date(typeof time==='number' && time<1e12?time*1000:time);
+  return isNaN(d)?'':d.toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+}
+function bar(node,value,label){
+  node.hidden=!valid(value);
+  if(valid(value)){
+    node.value=value;
+    node.setAttribute('aria-label',label+' '+pct(value));
+  }
+}
+function renderSummary(s,tasks){
+  const a=aggregate(tasks);
+  set('duration',hms(a.seconds));
+  set('accepted','入选 '+num(a.count)+' 条 · 已核验 '+num(a.checked)+' 条');
+  set('target','总目标 '+hms(a.target));
+  set('gap',hms(a.gap));
+  set('percent',pct(a.completion));
+  set('met',num(a.met)+' / '+tasks.length+' 个分类达标');
+  set('spent',num(a.tokens));
+  set('reserved','预留 '+num(a.reserved_tokens)+' Token');
+  set('usd',money(a.usd));
+  set('reservedUsd',valid(a.reserved_usd)?'预留 '+money(a.reserved_usd):'');
+  const limited=s.uncapped===false&&valid(s.token_budget)&&valid(s.budget_usd);
+  set('budgetMode',s.uncapped===true?'本地未设费用和 Token 上限':limited?
+    (s.shared_budget?'共用上限 ':'每类独立上限 ')+num(s.token_budget)+' Token · '+money(s.budget_usd):'');
+  const showBalance=limited&&s.shared_budget&&[a.tokens,a.usd,a.reserved_tokens,a.reserved_usd].every(valid);
+  set('availableBudget',showBalance?'扣除预留后剩余 '+num(Math.max(0,s.token_budget-a.tokens-a.reserved_tokens))+
+    ' Token · '+money(Math.max(0,s.budget_usd-a.usd-a.reserved_usd)):'');
+  bar($('overallBar'),a.completion,'按分类上限计算的总进度');
+  for(const k of ['work_rows','works','aliases','indexed'])set(k,num(s.baseline?.[k]));
+  const start=stamp(s.started);
+  set('startTime',start?'启动于 '+start:'');
+  $('statusNote').hidden=!s.note;
+  set('statusNote',s.note||'');
+}
+let selected=null,latest=null,offline=false;
+function drawCards(tasks,current,chosen){
+  const container=$('categories');
+  while(container.children.length>tasks.length)container.lastElementChild.remove();
+  for(const [index,t] of tasks.entries()){
+    if(!container.children[index]){
+      const item=$('category').content.firstElementChild.cloneNode(true);
+      item.querySelector('button').onclick=()=>{
+        selected=index;
+        renderTasks(latest);
+        $('lanes').scrollIntoView({block:'nearest'});
+      };
+      container.append(item);
+    }
+    const item=container.children[index],get=q=>item.querySelector(q),g=goal(t);
+    const title=t.topic||'分类 '+(index+1);
+    item.classList.toggle('active',index===current&&!offline);
+    put(get('h3'),title);
+    const status=t.status==='finished' && g.done!==null?(g.short===0?'met':'partial'):t.status;
+    badge(get('.tag'),status);
+    put(get('.time'),hms(t.seconds));put(get('.rate'),pct(g.done));bar(get('progress'),g.done,title);
+    put(get('.target'),'目标 '+hms(t.target_seconds));put(get('.gap'),'还差 '+hms(g.short));
+    put(get('.count'),num(t.count)+' / '+num(t.checked));
+    put(get('.spent'),num(t.tokens));put(get('.cost'),money(t.usd));put(get('.held'),num(t.reserved_tokens));
+    const ended=['partial','finished','stopped','interrupted'].includes(t.status);
+    const note=[t.note,ended&&t.reserved_tokens?'仍有请求待核，重发可能再次计费。':''].filter(Boolean).join(' ');
+    get('.note').hidden=!note;
+    put(get('.note'),note);
+    get('.retry').hidden=!(t.retries||t.last_retry);
+    put(get('.retry'),['模型重试 '+num(t.retries||0)+' 次',t.last_retry].filter(Boolean).join(' · '));
+    const button=get('button');
+    button.setAttribute('aria-pressed',String(index===chosen));
+    button.setAttribute('aria-label','查看'+title+'的分支明细');
+    put(button,index===chosen?'查看中':'分支明细');
+    const file=get('a'),resume=get('.resume'),detail=get('.taskState');
+    detail.hidden=offline||!/^\d{8}-\d{6}-[0-9a-f]{6}$/.test(t.job);
+    if(detail.hidden)detail.removeAttribute('href');else detail.href='/history/'+t.job;
+    const available=ended&&!offline&&/^\d{8}-\d{6}-[0-9a-f]{6}$/.test(t.job);
+    file.hidden=!t.xlsx||!available;
+    if(file.hidden)file.removeAttribute('href');
+    else{
+      file.href='/history/'+t.job+'.xlsx';
+      file.setAttribute('aria-label','保存'+title+'的 XLSX');
+    }
+    for(const [key,selector,suffix] of [['csv','.csv','.csv'],['stage','.interim','.stage.xlsx']]){
+      const a=get(selector);
+      a.hidden=!t[key]||offline||!/^\d{8}-\d{6}-[0-9a-f]{6}$/.test(t.job)||(key==='stage'&&t.xlsx);
+      if(a.hidden)a.removeAttribute('href');
+      else a.href='/history/'+t.job+suffix;
+    }
+    resume.hidden=!available||current>=0||!['partial','interrupted','stopped'].includes(status);
+    if(resume.hidden)resume.removeAttribute('href');
+    else{
+      resume.href='/#resume='+t.job;
+      resume.setAttribute('aria-label','查看'+title+'的断点并续跑');
+    }
+  }
+}
+function drawLanes(t){
+  const rows=$('laneRows'),lanes=Array.isArray(t.lanes)?t.lanes.filter(Boolean):[];
+  const task=t.topic||'当前任务';
+  set('laneTitle',task+' · 执行明细');
+  set('laneSub',[valid(t.round)?'第 '+num(t.round)+' 轮':'',t.job].filter(Boolean).join(' · '));
+  $('laneScroll').hidden=!lanes.length;
+  $('laneEmpty').hidden=!!lanes.length;
+  set('laneEmpty',t.status==='waiting'?'该分类尚未启动。':'尚无分支回执。');
+  while(rows.children.length>lanes.length)rows.lastElementChild.remove();
+  for(const [index,l] of lanes.entries()){
+    const global=l.loop===0;
+    const stage=Object.hasOwn(stages,l.stage)?stages[l.stage]:Object.hasOwn(states,l.stage)?states[l.stage]:l.stage||missing;
+    const values=[global?'全局 Planner':'Loop '+num(l.loop),stage,global?missing:num(l.won),
+      global?missing:hms(l.seconds),global?missing:pct(ratio(l.seconds,t.seconds)),num(l.tokens),
+      pct(ratio(l.tokens,t.tokens)),num(l.reserved_tokens),money(l.usd)];
+    if(!rows.children[index]){
+      const tr=document.createElement('tr');
+      for(let col=0;col<values.length;col++)tr.append(document.createElement(col?'td':'th'));
+      tr.children[0].scope='row';
+      rows.append(tr);
+    }
+    const tr=rows.children[index];
+    tr.dataset.planner=String(global);
+    values.forEach((value,i)=>put(tr.children[i],value));
+  }
+}
+function renderTasks(s){
+  const tasks=s.tasks;
+  const current=s.active?tasks.findIndex(t=>t.job===s.active):-1;
+  const chosen=selected!==null&&tasks[selected]?selected:current>=0?current:Math.max(0,tasks.findIndex(t=>t.lanes?.length));
+  $('monitor').hidden=current<0||offline;
+  const pause=$('pauseActive');
+  pause.hidden=current<0||!s.launch||offline;
+  pause.disabled=pause.hidden||s.pausing||requested===s.launch;
+  put(pause,s.pausing||requested&&requested===s.launch?'正在暂停…':'暂停并保存');
+  if(pause.hidden||requested&&requested!==s.launch){requested='';$('pauseNote').hidden=true}
+  $('follow').hidden=selected===null;
+  drawCards(tasks,current,chosen);
+  if(tasks.length)drawLanes(tasks[chosen]);
+}
+$('follow').onclick=()=>{selected=null;renderTasks(latest)};
+function render(s){
+  if(!s || !Array.isArray(s.tasks) || s.tasks.some(t=>!t||typeof t!=='object'))throw Error('Invalid snapshot');
+  if(latest&&latest.started!==s.started)selected=null;
+  latest=s;
+  offline=false;
+  $('alert').hidden=true;
+  $('content').hidden=!s.tasks.length;
+  $('loading').hidden=!!s.tasks.length;
+  set('loading',s.note||'等待任务数据…');
+  set('model',[s.provider,s.model].filter(Boolean).join(' / '));
+  set('platform',s.platform?'仅限 '+s.platform:'');
+  set('title',s.title||'多分类寻源监控');
+  badge($('connection'),s.status);
+  const updated=stamp(s.updated);
+  set('sync',updated?'更新于 '+updated:'');
+  renderSummary(s,s.tasks);
+  renderTasks(s);
+}
+let requested='';
+$('pauseActive').onclick=async()=>{
+  const state=latest,job=state?.active,launch=state?.launch;
+  if(!job||!launch||offline||$('pauseActive').disabled)return;
+  const topic=state.tasks.find(x=>x.job===job)?.topic;
+  if(!confirm('暂停「'+topic+'」并保存断点？后续分类将等待续跑，已发出的请求会先结算。'))return;
+  requested=launch;renderTasks(state);
+  $('pauseNote').hidden=false;
+  set('pauseNote','正在暂停并保存，等待已发请求结算…');
+  try{
+    const res=await fetch('/api/stop',{method:'POST',credentials:'same-origin',redirect:'error',
+      headers:{'Content-Type':'application/json','X-Scout':document.querySelector('meta[name="scout-session"]').content},
+      body:JSON.stringify({job,launch})});
+    if(!res.ok||!(await res.json()).ok)throw Error();
+  }catch{
+    requested='';renderTasks(latest);
+    set('pauseNote','没有收到暂停确认，请核对当前任务状态。');
+  }
+};
+async function poll(){
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),4000);
+  try{
+    const res=await fetch('/api/campaign',{cache:'no-store',credentials:'same-origin',redirect:'error',signal:controller.signal});
+    if(!res.ok)throw Error('No snapshot');
+    render(await res.json());
+  }catch{
+    offline=true;
+    badge($('connection'),'offline');
+    $('alert').hidden=false;
+    set('alert',latest?'已断开，以下仅为最后一次收到的进度。正在自动重连。':'暂时无法读取任务进度，正在自动重连。');
+    if(latest)renderTasks(latest);
+  }finally{
+    clearTimeout(timer);
+    setTimeout(poll,1000);
+  }
+}
+poll();
+</script>
+</body>
+</html>

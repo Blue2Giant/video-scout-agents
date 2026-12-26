@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'">
+<title>Video Scout · 大规模视频寻源流程图</title>
+<style>
+:root{color-scheme:light;--paper:#f4f7f9;--card:#fff;--ink:#122e42;--gray:#526c7c;--border:#d1dde4;--path:#91a9b6;--teal:#007366;--purple:#5549b4;--amber:#a05b00;--soft:#e9f6f2;--pulse:#07a891}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--paper:#101b24;--card:#182937;--ink:#e5f1f7;--gray:#b1c5d3;--border:#345062;--path:#658598;--teal:#67dec6;--purple:#b9adff;--amber:#ffc36f;--soft:#163831;--pulse:#6de8cc}}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--paper);font:14px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1260px;margin:auto;padding:24px 32px 38px}
+header,.options,.playback,.line,.ledger,.inline{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.line,.ledger{justify-content:space-between}
+.brand{font-size:11px;font-weight:700;letter-spacing:.16em;color:var(--teal)}
+h1{font-weight:680;font-size:clamp(23px,3vw,30px);margin:4px 0}
+select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--border);padding:7px 12px;border-radius:8px;cursor:pointer}
+label{display:flex;align-items:center;font-size:13px;color:var(--gray);gap:7px}
+select{color:var(--ink)}
+button:hover,select:hover{border-color:var(--teal)}
+:focus-visible{outline:3px solid var(--pulse);outline-offset:3px}
+#play{background:var(--ink);color:var(--paper);border-color:var(--ink);min-width:74px}
+.control{margin-top:17px;background:var(--card);padding:15px 18px;border:1px solid var(--border);border-radius:14px;display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:20px;align-items:center}
+strong{font-weight:630}
+#where{font:600 13px ui-monospace,monospace;margin-right:10px;color:var(--teal)}
+#current{font-size:17px}
+#explain{color:var(--gray);margin-top:4px;min-height:22px}
+#seek{width:100%;margin:12px 0 0;accent-color:var(--teal);grid-column:1/-1;cursor:pointer}
+#board{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-areas:"a b c" "f e d" "g h i";padding:22px 26px 22px 0;gap:32px 42px}
+#arrows{position:absolute;inset:0;pointer-events:none;width:100%;height:100%;overflow:visible}
+.node{position:relative;display:flex;gap:7px;flex-direction:column;align-items:stretch;text-align:left;justify-content:flex-start;background:var(--card);padding:14px 17px;border:1px solid var(--border);border-radius:12px;min-width:0;cursor:pointer}
+.node strong{font-size:16px;display:flex;align-items:center;gap:9px;line-height:1.45}
+em{font-style:normal;font-size:12px;color:var(--gray)}
+.seq{font:550 12px ui-monospace,monospace;color:var(--gray)}
+.node .desc{color:var(--gray);font-size:13px}
+.node .foot{margin-top:auto;color:var(--teal);font-weight:550;font-size:13px}
+.node.ai .foot{color:var(--purple)}
+.node.hot{background:var(--soft);border-color:var(--teal);box-shadow:inset 3px 0 var(--teal)}
+.node.hot .seq{color:var(--teal)}
+.node.hot strong::after{content:'';height:7px;width:7px;background:var(--pulse);border-radius:50%;margin-left:auto;flex-shrink:0;animation:blink 1.6s ease-in-out infinite}
+.node.hold{border-color:var(--amber);box-shadow:inset 3px 0 var(--amber)}
+.node.hold .foot{color:var(--amber)}
+.node.hold strong::after{background:var(--amber);animation:none}
+#lanes{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px}
+#lanes span,.tools span{font-size:12px;font-weight:550;color:var(--gray);background:var(--paper);border-radius:5px;padding:4px 6px}
+#lanes span.on,.tools span.on{background:var(--teal);color:var(--card)}
+.tools{display:flex;flex-wrap:wrap;gap:4px}
+.off{text-decoration:line-through;opacity:.62}
+.track{position:relative;height:8px;border-radius:3px;background:color-mix(in srgb,var(--path) 24%,transparent)}
+.track::after{content:'';position:absolute;left:50%;top:-3px;height:14px;width:2px;background:var(--gray)}
+#fill{display:block;width:0;height:100%;border-radius:3px;transition:width .6s ease;background:var(--pulse)}
+#fill.full{background:var(--amber)}
+path.edge{stroke-width:1.55;stroke:var(--path);fill:none;marker-end:url(#arr)}
+path.return{stroke-dasharray:4 4;stroke:var(--purple);marker-end:url(#back)}
+path.edge.moving{stroke:var(--teal);stroke-width:2.4;stroke-dasharray:5 5;animation:flow .7s linear infinite;marker-end:url(#live)}
+path.return.moving{stroke:var(--purple);marker-end:url(#back)}
+@keyframes flow{to{stroke-dashoffset:-20}}
+@keyframes blink{50%{opacity:.2}}
+body.pause *{animation-play-state:paused!important}
+.ledger{border-block:1px solid var(--border);padding:14px 2px;gap:12px}
+.ledger strong{color:var(--purple)}
+.ledger span{font-size:13px;color:var(--gray)}
+#billing{font-weight:600;color:var(--purple)}
+.help{display:flex;align-items:flex-start;gap:25px;margin-top:17px;font-size:13px;color:var(--gray)}
+.help p{margin:0;flex:1}
+.help b{font-weight:600;color:var(--ink)}
+code{font-size:12px}
+@media(max-width:940px){main{padding:20px}#board{gap:26px;padding-right:17px}.node{padding:11px}.node strong{font-size:15px}.node .desc,.node .foot{font-size:12px}#explain{min-height:40px}.help{flex-direction:column;gap:10px}}
+@media(max-width:740px){#board{grid-template-columns:minmax(0,1fr);grid-template-areas:"a" "b" "c" "d" "e" "f" "g" "h" "i";gap:24px;padding:18px 16px 18px 0}.node{padding:14px}.node .desc,.node .foot{font-size:14px}.control{grid-template-columns:minmax(0,1fr);gap:9px;padding:12px}#seek{margin:0}.options{gap:8px}main{padding:16px}.playback{gap:7px}.playback button,select{padding:9px 10px;min-height:42px}#explain{min-height:0}em{font-size:12px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><div class="brand">VIDEO SCOUT　/　调度演示</div><h1>从已有链接到新增视频</h1></div>
+<div class="options">
+<label>任务<select id="mode"><option value="new">只找新增</option><option value="resume">续跑原任务</option></select></label>
+<label>范围<select id="platform"><option value="all">多平台</option><option value="yt">只看 YouTube</option></select></label>
+</div>
+</header>
+<section class="control" aria-label="动画播放控制">
+<div aria-live="polite"><strong id="where"></strong><strong id="current"></strong><div id="explain"></div></div>
+<div class="playback"><button id="reset">重播</button><button id="play">暂停</button><button id="next">下一步 →</button></div>
+<input type="range" id="seek" aria-label="演示步骤" min="0" max="10" step="1" value="0">
+</section>
+<section id="board" aria-label="四路游泳寻源示例，点击任意节点查看细节">
+<svg id="arrows" aria-hidden="true"><defs>
+<marker id="arr" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 1L8 5L0 9Z" fill="var(--path)"/></marker>
+<marker id="live" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 1L8 5L0 9Z" fill="var(--teal)"/></marker>
+<marker id="back" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 1L8 5L0 9Z" fill="var(--purple)"/></marker></defs><g id="edges"></g></svg>
+<button class="node" style="grid-area:a" id="a"><strong><span class="seq">01</span>启动前建立索引</strong>
+<span class="desc">Google Sheets、XLSX、CSV、旧任务<br>按视频 ID、作品与别名排重</span>
+<span class="foot" id="base"></span></button>
+<button class="node ai" style="grid-area:b" id="b"><strong><span class="seq">02</span>一个全局 Planner</strong>
+<span class="desc">结合时长缺口、库存与子类覆盖<br>记忆摘要 ≤ 4,200 字符</span>
+<span class="foot" id="plan">查历史词，冷却低产方向</span></button>
+<button class="node" style="grid-area:c" id="c"><strong><span class="seq">03</span>并行分支 · 4 Loop</strong>
+<span id="lanes"></span><span class="foot">每个分支独立领任务，按轮汇总</span></button>
+<button class="node" style="grid-area:d" id="d"><strong><span class="seq">04</span>共享检索工具</strong>
+<span class="tools"><span id="reach">Agent Reach</span><span id="searx">SearXNG</span></span>
+<span class="desc" id="route"></span><span class="foot" id="busy"></span></button>
+<button class="node" style="grid-area:e" id="e"><strong><span class="seq">05</span>全局候选队列</strong>
+<span class="desc">拦截历史及重复 ID，按时长、作者、子类排序</span>
+<span class="track"><span id="fill"></span></span>
+<span class="line"><em id="stock"></em><em>低 40　高 80</em></span></button>
+<button class="node ai" style="grid-area:f" id="f"><strong><span class="seq">06</span>原页与元信息初审</strong>
+<span class="desc">确认视频 ID、可访问性、标题及时长<br>先做本地筛选，再批量判断主题</span>
+<span class="foot">默认 2 批并行，每批最多 12 条</span></button>
+<button class="node ai" style="grid-area:g" id="g"><strong><span class="seq">07</span>独立画面复审</strong>
+<span class="desc">公开时间轴抽样 3–6 帧<br>先查 pHash、CLIP、FAISS，再判画面</span>
+<span class="foot">默认 2 路 · 存疑近邻交给仲裁</span></button>
+<button class="node" style="grid-area:h" id="h"><strong><span class="seq">08</span>逐条提交与记账</strong>
+<span class="desc">复查最新 ID、相似索引及作者上限<br>SQLite 保存断点，再更新 FAISS</span>
+<span class="foot">仅已入选视频累加整片时长</span></button>
+<button class="node" style="grid-area:i" id="i"><strong><span class="seq">09</span>本轮结算</strong>
+<span class="desc">缺口仍大 → 续页、换词或扩子类<br>达标、预算不足或早停 → 导出</span>
+<span class="foot" id="finish">XLSX 六张表 · 验收报告 · 运行回放</span></button>
+</section>
+<div class="ledger"><strong>全局模型账本　最多 3 个并发请求</strong><span>规划 ／ 初审 ／ 画面复审 ／ 重复仲裁</span><span id="billing"></span></div>
+<div class="help">
+<p><b>演示口径　</b>上图模拟游泳检索，库存数用于展示调度规则。点击节点可暂停查看。虚线返回 Planner，实际运行时库存充足可跳过重新规划。</p>
+<p><b>启动方式　</b><code id="example"></code><br><span id="tip"></span></p>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const data=[
+["a","","合并已有结果","先读取历史 ID，命中项不进新队列。任一文件无法读取或完全无法识别时，停止启动。",0,"索引在本地建立 · 不调用模型"],
+["b","ab","核算缺口并查阅记忆","只向 Planner 传紧凑摘要。历史表原文、全部视频和原始对话都留在本地。",0,"规划请求先预留额度"],
+["bc","bc","拆分检索方向","先分配互补方向，再按渠道比较主词、备用词与近似历史词。可指定 1–8 个 Loop。",0,"回执按模型角色和分支归集"],
+["cd","cd","按工具分别排队","同一工具一次只执行一条查询，各工具独立返回。先返回的结果可以先审。",0,"搜索工具不占模型并发名额"],
+["def","de ef","边搜边审","搜索与初审重叠。高新增页允许续页，低新增页尝试备用词，失败页停止预取。",32,"按批预留初审用量"],
+["defg","ef fg","高水位暂停派单","候选达到示例上限 80 条，暂停新检索。已发出的请求继续结算，初审和复审继续消化库存。",80,"并发预留不足时，等在途回执"],
+["efgh","ef fg gh","独立核验画面","初审只读文字。复审只看需求和公开预览图，多数样本命中才能入选。证据不足单列，单项异常写入日志，继续处理其余候选。",57,"按回执结算图像输入和输出"],
+["defgh","de ef fg gh","低水位补搜","库存降到 40 条，有缺口、剩余名额和可用查询时恢复派单。预估时长不抵扣目标。",40,"各 Loop 共用 Token 与美元上限"],
+["ghi","gh hi","提交前再查一次","多个分支同时找到相似视频时，提交者复核最新索引。仅通过的一条计入目标。",26,"先结算已返回请求，再更新进度"],
+["ibc","ib bc","增量不足，切换子类","复用高产查询，低产方向从泛游泳切换到蛙泳、蝶泳等。扩词仍无入选且无库存可提前停止。",18,"按轮回看新增率、入选率和费用"],
+["i","hi","保留结果与缺口","达到目标或触发停止条件后，导出入选链接、时长、近似命中点和用量。下一次可从断点继续。",12,"已结算与待核预留分别列示"]
+];
+const route=['a','b','c','d','e','f','g','h','i'];
+let step=0,timer,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+function lines(){
+  const svg=$('arrows'),root=svg.getBoundingClientRect(),small=matchMedia('(max-width:740px)').matches;
+  const pos=x=>{let box=$(x).getBoundingClientRect();return {l:box.left-root.left,r:box.right-root.left,t:box.top-root.top,b:box.bottom-root.top,x:box.left-root.left+box.width/2,y:box.top-root.top+box.height/2}};
+  let parts='';
+  for(const rel of ['ab','bc','cd','de','ef','fg','gh','hi','ib']){
+    const p=pos(rel[0]),q=pos(rel[1]),back=rel==='ib';
+    let d;
+    if(back){
+      let x=root.width-3;
+      d=small?'M'+p.r+' '+p.y+' H'+x+' V'+q.y+' H'+(q.r+2):'M'+p.r+' '+p.y+' H'+x+' V5 H'+q.x+' V'+(q.t-2);
+    }else if(Math.abs(p.x-q.x)<4)d='M'+p.x+' '+p.b+' V'+(q.t-2);
+    else d=p.x<q.x?'M'+p.r+' '+p.y+' H'+(q.l-2):'M'+p.l+' '+p.y+' H'+(q.r+2);
+    parts+='<path class="edge'+(back?' return':'')+(data[step][1].split(' ').includes(rel)?' moving':'')+'" d="'+d+'"/>';
+  }
+  $('edges').innerHTML=parts;
+}
+function render(){
+  const [active,_,name,explain,n,billing]=data[step];
+  const yt=$('platform').value==='yt',resume=$('mode').value==='resume';
+  document.body.classList.toggle('pause',!playing);
+  $('play').textContent=playing?'暂停':'播放';
+  $('seek').value=step;
+  $('where').textContent=String(step+1).padStart(2,'0')+' / '+data.length;
+  $('current').textContent=name;
+  $('explain').textContent=step===0&&resume?'读取原任务的进度、断点、历史 ID 和已用预算。新增排除项只影响后续候选，原有入选保留。':explain;
+  $('billing').textContent=billing;
+  $('base').textContent=resume?'原进度与预算接续，保留已入选':'历史只排重，目标从零计算';
+  $('plan').textContent=step===9?'低产分支换成未覆盖的下级关键词':'查历史词，冷却低产方向';
+  $('lanes').innerHTML=(step===9?['蛙泳决赛','蝶泳教学','仰泳训练','自由泳接力']:['游泳比赛','游泳教学','泳池训练','游泳接力']).map((t,i)=>'<span class="'+(active.includes('c')?'on':'')+'">L'+(i+1)+'　'+t+'</span>').join('');
+  for(const id of route){
+    $(id).classList.toggle('hot',active.includes(id));
+    $(id).classList.toggle('hold',step===5&&id==='d');
+  }
+  const working=active.includes('d')&&step!==5;
+  for (const t of ['reach','searx']){
+    $(t).className=working?'on':'';
+  }
+  $('route').textContent=yt?'YouTube 站内直搜和站点限定搜索':'每个工具 1 个槽位，分支轮换领取';
+  $('busy').textContent=step===5?'暂停补搜 · 已达到高水位':working?'两个工具并行，跨来源合并视频 ID':'有查询且库存允许时派单';
+  $('stock').textContent='示例库存 '+n+' 条';
+  $('fill').style.width=n/80*100+'%';$('fill').classList.toggle('full',n>=80);
+  $('finish').textContent=step===9?'↩ 更新记忆，进入下一轮':'XLSX 六张表 · 验收报告 · 运行回放';
+  $('example').textContent=resume?'video-scout --resume latest --existing old.xlsx':'video-scout 游泳 --loops 4 --continue-from latest --existing old.xlsx'+(yt?' --platform youtube':'');
+  $('tip').textContent=resume?'续跑沿用原平台。切换平台请另开增量任务。':'示例需要已有任务和表格。演示页面不会运行命令。';
+  requestAnimationFrame(lines);
+}
+function move(i,play){clearTimeout(timer);step=i;playing=play;render();if(playing)timer=setTimeout(()=>move((step+1)%data.length,true),4300)}
+$('play').onclick=()=>move(step,!playing);
+$('next').onclick=()=>move((step+1)%data.length,false);
+$('reset').onclick=()=>move(0,true);
+$('seek').oninput=e=>move(+e.target.value,false);
+for(const id of route)$(id).onclick=()=>move(({a:0,b:1,c:2,d:3,e:5,f:4,g:6,h:8,i:10})[id],false);
+$('mode').onchange=()=>move(0,playing);
+$('platform').onchange=()=>move(3,playing);
+new ResizeObserver(lines).observe($('board'));
+move(0,playing);
+</script>
+</body></html>

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-labelledby="name">
+  <title id="name">Video Scout</title>
+  <rect width="128" height="128" rx="30" fill="#092336"/>
+  <g fill="none" stroke="#63f2c4" stroke-width="10" stroke-linecap="round">
+    <circle cx="57" cy="55" r="34"/>
+    <path d="M82 80l24 24" stroke-width="13"/>
+  </g>
+  <path d="M47 40Q47 36 51 38L76 53Q79 55 76 57L51 72Q47 74 47 70Z" fill="#f7fcfa"/>
+</svg>

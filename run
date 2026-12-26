@@ -1,0 +1,24 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+export SCOUT_NO_OPENCLI="${SCOUT_NO_OPENCLI:-1}"
+P="$(cd "$(dirname "$0")" && pwd)"
+if [[ "$(uname -s)" == Linux ]]; then
+    export SCOUT_NO_OPENCLI=1
+    export PATH="$HOME/.local/bin:$PATH"
+else
+    export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
+fi
+if [[ -z "${SCOUT_WORK:-}" && -f "$P/.runtime/.video-scout-runtime" ]]; then
+    export SCOUT_WORK="$P/.runtime"
+fi
+export SCOUT_WORK="${SCOUT_WORK:-$P/.runtime}"
+export PYTHONDONTWRITEBYTECODE=1
+if [[ ! -f "$SCOUT_WORK/.video-scout-runtime" || ! -x "$SCOUT_WORK/py/bin/python" ]]; then
+    echo '项目依赖不存在，请先执行 ./install.sh' >&2
+    exit 1
+fi
+if [[ "${SCOUT_NO_OPENCLI:-0}" == 1 || ! -x "$SCOUT_WORK/cli/node_modules/.bin/opencli" ]]; then
+    export SCOUT_NO_OPENCLI=1 SCOUT_PORTABLE=1
+fi
+exec "$SCOUT_WORK/py/bin/python" "$P/src/scout.py" "$@"
