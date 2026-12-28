@@ -42,7 +42,7 @@ def test_no_arbitration_candidates():
         assert ordered(ah, bh) == 0
 
 
-@pytest.mark.parametrize("loops", [1, 3, 8])
+@pytest.mark.parametrize("loops", [1, 3, 8, 10])
 def test_two_offline_waves(tmp_path, loops):
     cfg = dict(loops=loops, fresh=False, vision="metadata", topic="覆盖", resume="existing")
     io = replay.demo(cfg)

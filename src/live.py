@@ -220,7 +220,7 @@ class Panel:
             r["running"]=bool(job and job["running"])
             for kind in ("link","review","visual"):
                 r.pop(kind+"_active",None)
-                if job and type(job.get(kind)) is int and 0<=job[kind]<=8:
+                if job and type(job.get(kind)) is int and 0<=job[kind]<=10:
                     r[kind+"_active"]=job[kind]
             if job:
                 phase=job["phase"]

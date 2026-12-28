@@ -302,6 +302,7 @@ def test_ten_loops_search_both_channels_and_resume_out_of_order(tmp_path):
     with pytest.raises(RuntimeError, match="simulated interruption"):
         execute(cfg, folder, Planner, search, observer=interrupt_after_commit)
     assert len(searches) == 10 and max(searches.values()) == 1
+    assert {q for _, q, _ in searches} == set(terms)
     resumed = []
     def finish(*args):
         resumed.append(query(*args))
@@ -310,3 +311,58 @@ def test_ten_loops_search_both_channels_and_resume_out_of_order(tmp_path):
     expected = {(src, term, 1) for src in channels for term in terms}
     assert len(resumed) == 19 and set(resumed) == expected - {("Agent Reach", "lutz", 1)}
     assert len(result["channels"]) == 20
+
+
+def test_one_productive_query_feeds_all_loops_and_visual_turn_survives_pause(tmp_path, monkeypatch):
+    import scout
+
+    cfg = options("--loops", "4", "--count", "100", "--max-checks", "24",
+                  "--checks-per-round", "24", "--prefetch-pages", "1", "--vision-workers", "1")
+    stop = threading.Event()
+    all_waiting = threading.Event()
+    calls = []
+
+    def search(plan, pages, limit, channels):
+        assert plan["web"] == "w"
+        return [dict(url=f"https://youtu.be/{n:011d}", hint="sample", query="w", source=channels[0])
+                for n in range(24)], []
+
+    def inspect(cfg, team, index, row, *args):
+        calls.append(row["loop"])
+        assert all_waiting.wait(8)
+        row.update(status="画面不符")
+
+    def pause_when_ready(event):
+        if event["event"] != "queue":
+            return
+        jobs = event["jobs"]
+        if len(jobs) == 4 and all(j["phase"] == "visual" for j in jobs):
+            stop.set()
+            all_waiting.set()
+
+    monkeypatch.setattr(scout, "visual", inspect)
+    folder = tmp_path / "rotation"
+    partial = execute(cfg, folder, FakeTeam, search, fake_check, lambda _: ([], "stub"),
+                      stop=stop, observer=pause_when_ready)
+    assert len(calls) == 1 and partial["supply"]["reserved"] == 23
+    result = execute(dict(cfg, resume=folder.name), folder, FakeTeam, search, fake_check,
+                     lambda _: ([], "stub"))
+    assert len(calls) == 24
+    for i in range(0, 24, 4):
+        assert set(calls[i:i+4]) == {1, 2, 3, 4}
+    assert len(result["channels"]) == 1 and result["channels"][0]["checked"] == 24
+    assert len({row["uid"] for row in result["records"]}) == 24
+
+
+@pytest.mark.parametrize("stage", ["link", "review", "visual"])
+def test_pool_reclaims_borrowed_capacity_before_granting_more(stage):
+    from collections import Counter, deque
+    from coordinator import fair_slots
+
+    ready = {n: deque(range(10)) for n in (1, 2, 3, 4)}
+    occupied = Counter({1: 3, 3: 1})
+    cursors = {stage: 2}
+    assignments = list(fair_slots(ready, occupied, 8, cursors, stage, 4))
+    assert [n for n, _ in assignments] == [4, 2, 3, 4]
+    assert sum(occupied.values()) == 8 and occupied[1] == 3
+    assert cursors[stage] == 4

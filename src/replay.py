@@ -20,12 +20,14 @@ _BROAD = (
     ("泳池训练", "pool training"), ("游泳公开赛", "swim open"),
     ("游泳技巧", "swimming techniques"), ("游泳锦标赛", "swim championships"),
     ("游泳备战", "swimmer preparation"), ("游泳动作解析", "stroke analysis"),
+    ("游泳选拔赛", "swimming trials"), ("游泳邀请赛", "invitational meet"),
 )
 _FOCUSED = (
     ("蛙泳", "breaststroke"), ("蝶泳", "butterfly swimming"),
     ("仰泳", "backstroke"), ("自由泳", "freestyle swimming"),
     ("个人混合泳", "individual medley"), ("混合泳接力", "medley relay"),
     ("公开水域游泳", "open water swimming"), ("短池竞速", "short course sprint"),
+    ("长池耐力赛", "distance freestyle"), ("男女混合接力", "mixed relay"),
 )
 
 
@@ -46,9 +48,8 @@ def demo(cfg):
     if not math.isfinite(speed) or speed < 0:
         raise ValueError("SCOUT_DEMO_SPEED 需为非负有限数，0 表示跳过等待")
     if not 1 <= loops <= len(_BROAD):
-        raise ValueError("演示支持 1 至 8 个 Loop")
-    # The two review slots are shared. Shorten artificial waits on larger
-    # waves so that the complete demonstration stays around twenty seconds.
+        raise ValueError("演示支持 1 至 10 个 Loop")
+    # Shorten artificial waits on larger waves.
     speed *= max(1, (loops + 3) / 7)
     cfg.update(demo=True, topic="游泳", scope="离线演示，仅使用合成数据", loops=loops,
                fresh=True, resume=None, retry_unknown=False, vision="strict",
@@ -64,7 +65,7 @@ def demo(cfg):
 
     class DemoTeam:
         def __init__(self, log):
-            self.slots = threading.BoundedSemaphore(3)
+            self.slots = threading.BoundedSemaphore(cfg.get("review_workers", loops) + cfg.get("vision_workers", loops))
 
         def decide(self, name, payload, images=()):
             with self.slots:
@@ -101,13 +102,16 @@ def demo(cfg):
               for i, row in enumerate(_plan(stage, loops)["branches"])
               for k in KEYS.values()}
 
+    # Preserve the original sample IDs, durations and random seeds for 1–8 loops.
+    stride = max(8, loops)
+
     def fetch(plan, page, limit, channels=("Agent Reach","SearXNG")):
         rows, notes = [], []
         for source in channels:
             query = plan[KEYS[source]]
             stage, i, facet = lookup[query]
             delay((2.1 if source=="Agent Reach" else 1.6)/loops)
-            base=2*(stage*len(_BROAD) + i)
+            base=2*(stage*stride + i)
             for serial in ([base+1] if source=="Agent Reach" else [base,base+1]):
                 url=(f"https://youtu.be/DEMO_{serial:06d}" if source=="Agent Reach"
                      else f"https://www.youtube.com/watch?v=DEMO_{serial:06d}")
@@ -119,7 +123,7 @@ def demo(cfg):
     def verify(item):
         delay(.65)
         n = item["demo_id"]
-        eligible = n >= 2*len(_BROAD) and n % 2
+        eligible = n >= 2*stride and n % 2
         # Durations differ by more than the visual index's 3% tolerance.
         return dict(item, checked=datetime.now().astimezone().isoformat(timespec="seconds"),
                     status="原页通过", seconds=int(80 * 1.07**n), title=item["hint"],

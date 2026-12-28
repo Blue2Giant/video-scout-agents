@@ -1,5 +1,5 @@
 """Bounded fan-out and single-writer commit. Workers never mutate the shared queue."""
-from collections import Counter
+from collections import Counter, defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from contextlib import contextmanager
 from copy import copy
@@ -24,6 +24,32 @@ def review_size(cfg, need, free, per_lane):
     else:
         limit = 1 if need["missing"]==1 else max(2,2*need["missing"])
     return min(12,free,limit,max(1,per_lane))
+
+
+def search_order(queue, searching, completed, alternatives):
+    """Finish first attempts before follow-ups, spreading work across both channels."""
+    running = Counter(lane for claimed in searching.values() for lane in claimed)
+    def priority(ticket):
+        lane = ticket["loop"]
+        # Prefer a lane that has no other route when coverage is sparse.
+        return (ticket.get("attempt", 1), running[lane] + completed[lane],
+                running[lane], alternatives[lane])
+    return sorted(queue, key=priority)
+
+
+def fair_slots(ready, occupied, limit, cursors, stage, loops):
+    """Fill a stage from its least occupied ready lanes, cycling ties after each grant."""
+    for _ in range(limit - sum(occupied.values())):
+        if not ready:
+            break
+        last = cursors.get(stage, 0)
+        lane = min(ready, key=lambda n: (occupied[n], (n - last - 1) % loops))
+        task = ready[lane].popleft()
+        if not ready[lane]:
+            del ready[lane]
+        occupied[lane] += 1
+        cursors[stage] = lane
+        yield lane, task
 
 
 class Coordinator:
@@ -339,7 +365,8 @@ class Coordinator:
         if "tickets" not in s:
             queues=s["tickets"]={}
             for k,src in enumerate(cfg["channels"]):
-                order=lanes[k%len(lanes):]+lanes[:k%len(lanes)]
+                offset=(turn-1+k)%len(lanes)
+                order=lanes[offset:]+lanes[:offset]
                 queues[src]=[]
                 for lane in order:
                     if src not in lane["scheduled"] or [lane["loop"],src] in s["completed"]:continue
@@ -349,6 +376,7 @@ class Coordinator:
         queues=s["tickets"]
         search_limits={src:capacity.search_slots(src,cfg["loops"]) for src in cfg["channels"]}
         searching={src:set() for src in cfg["channels"]}
+        cursors=s.setdefault("last_served",{})
         executed=Counter(r.get("loop",1) for r in s["records"][-s["used"]:] if r["round"]==turn) if s["used"] else Counter()
         link_limit=cfg.get("link_workers",len(lanes))
         review_limit=cfg.get("review_workers",len(lanes))
@@ -399,8 +427,63 @@ class Coordinator:
             if self.commit(key,row,fp):
                 executed[batch_lane(key)]+=1
                 cache.pop(row["n"],None)
+
+        def dispatch_checks():
+            # Workers hold either a whole batch (link/review) or one row (visual).
+            # Count all live slots per lane, including borrowed ones across batches.
+            occupied={kind:Counter() for kind in limits}
+            ready={kind:defaultdict(deque) for kind in limits}
+            busy=set()
+            inspecting=set()
+            for kind,key,n in active.values():
+                if kind=="search":continue
+                occupied[kind][batch_lane(key)]+=1
+                busy.add(key)
+                if kind=="visual":inspecting.add(n)
+
+            need=self.progress()
+            parallel_rows=depth>1 and cfg["vision"]=="strict"
+            for key,job in list(jobs.items()):
+                kind=phase(job)
+                num=batch_lane(key)
+                if key in busy and not (kind=="visual" and parallel_rows):continue
+                if kind!="visual":
+                    if need["met"]:
+                        def release():
+                            for r in job["items"]:mem.release(r)
+                        self.transition(key,None,release)
+                    else:
+                        ready[kind][num].append(key)
+                    continue
+                for row in job["items"]:
+                    if row["n"] in inspecting:continue
+                    if row["status"]=="原页通过" and matches(mem,row):
+                        row.update(status="历史排除",reason="复审前 ID 命中历史基线")
+                    if row["status"]=="原页通过" and self.limited(row):
+                        row.update(status="作者限额",reason="作者未知或该站点同一作者已达本任务上限")
+                    if row["status"]!="原页通过" or need["met"]:
+                        finish(key,row)
+                        continue
+                    ready["visual"][num].append((key,row))
+                    if not parallel_rows:break
+
+            for kind,pool in (("link",links),("review",initial)):
+                checked=kind=="review"
+                for num,key in fair_slots(ready[kind],occupied[kind],limits[kind],cursors,kind,len(lanes)):
+                    items=jobs[key]["items"]
+                    stage(num,kind,("主题初审" if checked else "原页与时长核验")+f' · {len(items)} 条')
+                    active[pool.submit(self.review,num,items,checked)]=(kind,key,None)
+            target=visual_limit if need["short_seconds"] else min(visual_limit,need["missing"])
+            for num,(key,row) in fair_slots(ready["visual"],occupied["visual"],target,cursors,"visual",len(lanes)):
+                n=row["n"]
+                item=cache.get(n,dict(row,_restore=True))
+                label="预览复审与去重" if cfg["vision"]=="strict" else "标题与 ID 去重"
+                stage(num,"visual" if cfg["vision"]=="strict" else "commit",f"{label} · #{n}")
+                active[final.submit(self.inspect,num,item)]=("visual",key,n)
+
         report("分配检索与审核任务",True)
-        with (ThreadPoolExecutor(sum(search_limits.values()),thread_name_prefix="search") as tools, ThreadPoolExecutor(link_limit,thread_name_prefix="link") as links,
+        with (ThreadPoolExecutor(sum(search_limits.values()),thread_name_prefix="search") as tools,
+              ThreadPoolExecutor(link_limit,thread_name_prefix="link") as links,
               ThreadPoolExecutor(review_limit,thread_name_prefix="review") as initial,
               ThreadPoolExecutor(visual_limit,thread_name_prefix="visual") as final):
             while True:
@@ -426,9 +509,12 @@ class Coordinator:
                 elif free_checks()<=0 and not lookahead:reason="本轮核验名额已分配"
                 elif not any(queues.values()):reason="优先消化库存" if s["reuse"] else "本轮可用查询已执行完"
                 if not reason:
+                    completed=Counter(lane for lane,_ in s["completed"])
+                    alternatives=Counter(t["loop"] for queue in queues.values() for t in queue)
                     for src,queue in queues.items():
                         claimed=searching[src]
-                        for branch in queue:
+                        if len(claimed)>=search_limits[src]:continue
+                        for branch in search_order(queue,searching,completed,alternatives):
                             if len(claimed)>=search_limits[src]:break
                             lane=branch["loop"]
                             if lane in claimed:continue
@@ -441,8 +527,13 @@ class Coordinator:
                     held=Counter(batch_lane(k) for k in jobs)
                     linking={batch_lane(k) for k,j in jobs.items() if phase(j)=="link"}
                     available=[l["loop"] for l in lanes if held[l["loop"]]<depth and l["loop"] not in linking]
-                    for num in available:
-                        if free_checks()<=0:break
+                    last=cursors.get("claim",0)
+                    available.sort(key=lambda n:(held[n],(n-last-1)%len(lanes)))
+                    # Give each ready lane first pick of its own results. Spare
+                    # capacity can take unclaimed work without changing its probe.
+                    candidates=deque((num,False) for num in available)
+                    while candidates and free_checks()>0 and pending:
+                        num,borrow=candidates.popleft()
                         # Reserve room for other branches whose tool calls are still in flight.
                         if not done_search() and not any(ln==num for ln,_ in s["completed"]) and not cfg.get("bulk"):continue
                         need=self.progress()
@@ -457,74 +548,26 @@ class Coordinator:
                             spent=executed[num]+sum(len(j["items"]) for k,j in jobs.items() if batch_lane(k)==num)
                             size=min(size,math.ceil(s["cap"]/len(lanes))-spent)
                             if size<1:continue
-                        tasks=mem.take(size,num,turn)
-                        if not tasks and (done_search() or (cfg.get("bulk") and mem.pending())):
-                            # Do not borrow another lane's new candidates while it is still busy.
-                            tasks=mem.take(size,exclude_turn=turn)
-                            if not tasks and not jobs and done_search():tasks=mem.take(size)
-                        if not tasks:continue
+                        if borrow:
+                            # Small jobs keep the current batch's ordering near the target.
+                            prior_only=jobs and not cfg.get("bulk")
+                            tasks=mem.take(size,exclude_turn=turn if prior_only else None)
+                        else:
+                            tasks=mem.take(size,num,turn)
+                        if not tasks:
+                            if not borrow and (done_search() or cfg.get("bulk")):
+                                candidates.append((num,True))
+                            continue
+                        pending-=len(tasks)
                         for n,row in enumerate(tasks,s["next_n"]):
                             row.update(n=n,round=turn,loop=num)
                         key=str(num) if not held[num] else f'{num}:{s["next_n"]}'
+                        cursors["claim"]=num
                         self.transition(key,dict(phase="review",items=tasks),
                                         lambda:mem.claim(tasks),next_n=s["next_n"]+len(tasks))
                         stage(num,"queued",f"已领取 {len(tasks)} 条候选")
-                busy={v[1] for v in active.values() if v[0]!="search"}
-                used=Counter(v[0] for v in active.values())
-                for key,job in list(jobs.items()):
-                    num=batch_lane(key)
-                    if key in busy or paused:continue
-                    if job["phase"]=="review":
-                        if met:
-                            def release():
-                                for r in job["items"]:mem.release(r)
-                            self.transition(key,None,release)
-                            continue
-                        kind=phase(job)
-                        if used[kind]<limits[kind]:
-                            checked=kind=="review"
-                            stage(num,kind,("主题初审" if checked else "原页与时长核验")+f' · {len(job["items"])} 条')
-                            pool=initial if checked else links
-                            active[pool.submit(self.review,num,job["items"],checked)]=(kind,key,None)
-                            used[kind]+=1
-                        continue
-                    for row in list(job["items"]):
-                        n=row["n"]
-                        if row["status"]=="原页通过" and matches(mem,row):
-                            row.update(status="历史排除",reason="复审前 ID 命中历史基线")
-                        if row["status"]=="原页通过" and self.limited(row):
-                            row.update(status="作者限额",reason="作者未知或该站点同一作者已达本任务上限")
-                        if row["status"]!="原页通过" or met:
-                            finish(key,row)
-                            continue
-                        if used["visual"]<min(visual_limit,max(1,self.progress()["missing"]) if not self.progress()["short_seconds"] else visual_limit):
-                            item=cache.get(n,dict(row,_restore=True))
-                            label="预览复审与去重" if cfg["vision"]=="strict" else "标题与 ID 去重"
-                            stage(num,"visual" if cfg["vision"]=="strict" else "commit",f"{label} · #{n}")
-                            active[final.submit(self.inspect,num,item)]=("visual",key,n)
-                            used["visual"]+=1
-                        break
-                # Give each lane its first slot before lending idle workers to a
-                # slow lane. Row numbers stay bound to the original lane. All
-                # writes still go through finish() and the latest-index check.
-                if (cfg.get("bulk") and cfg["vision"]=="strict" and not paused
-                        and not cfg.get("max_per_author") and not self.progress()["met"]):
-                    pending_ids={v[2] for v in active.values() if v[0]=="visual"}
-                    need=self.progress()
-                    target=visual_limit if need["short_seconds"] else min(visual_limit,need["missing"])
-                    while len(pending_ids)<target:
-                        before=len(pending_ids)
-                        for key,job in jobs.items():
-                            if job["phase"]!="visual" or len(pending_ids)>=target:continue
-                            row=next((x for x in job["items"] if x["status"]=="原页通过"
-                                      and x["n"] not in pending_ids and not matches(mem,x)),None)
-                            if row is None:continue
-                            num,n=batch_lane(key),row["n"]
-                            item=cache.get(n,dict(row,_restore=True))
-                            stage(num,"visual",f"并行预览复审与去重 · #{n}")
-                            active[final.submit(self.inspect,num,item)]=("visual",key,n)
-                            pending_ids.add(n)
-                        if len(pending_ids)==before:break
+                if not paused:
+                    dispatch_checks()
                 report(reason or ("工具正在检索" if any(v[0]=="search" for v in active.values()) else "等待工具空位"))
                 if not active:
                     if jobs:continue
