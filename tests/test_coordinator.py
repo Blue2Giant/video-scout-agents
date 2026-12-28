@@ -112,7 +112,7 @@ def test_single_remaining_budget(tmp_path):
     assert meter.snapshot()["reserved"]==0
     db.close()
 
-@pytest.mark.parametrize("loops,borrow",[(1,False),(4,False),(4,True),(8,False)])
+@pytest.mark.parametrize("loops,borrow",[(1,False),(4,False),(4,True),(8,False),(10,False)])
 def test_shared_pipeline_full_overlap_pause_and_recover(tmp_path,monkeypatch,loops,borrow):
     import scout,continuity
     from memory import Memory
@@ -200,7 +200,7 @@ def test_shared_pipeline_full_overlap_pause_and_recover(tmp_path,monkeypatch,loo
 
 def test_limits_and_target():
     assert parse(["吊环","--total-hours","100"])["total_seconds"]==360000
-    for args in [("--loops","0"),("--loops","9"),("--patience","-1"),("--total-hours","nan"),
+    for args in [("--loops","0"),("--loops","11"),("--patience","-1"),("--total-hours","nan"),
                  ("--total-hours","1","--total-seconds","2")]:
         with pytest.raises(SystemExit):parse(["游泳",*args])
 
@@ -250,3 +250,63 @@ def test_resume_unknown_does_not_create_replacement_call(tmp_path):
     r=execute(dict(cfg,resume="aborted",max_checks=90,rounds=30),root,Offline,parcel,fake_check)
     assert "回执未知" in r["stop"] and r["usage"]["reserved"]==1
     assert r["usage"]["confirmed"]["tokens"]==0
+
+
+def test_ten_loops_search_both_channels_and_resume_out_of_order(tmp_path):
+    from collections import Counter
+    from live import Panel
+
+    terms = "axel spiral salchow lutz camel flip twizzle toe waltz rocker".split()
+    channels = ["Agent Reach", "SearXNG"]
+    cfg = parse(["skating", "--loops", "10", "--channel", channels[0], "--channel", channels[1],
+                 "--rounds", "1", "--prefetch-pages", "1"])
+    folder = tmp_path / "parallel"
+    panel = Panel(cfg, folder)
+    started = threading.Barrier(10, timeout=10)
+    release = threading.Event()
+    lock = threading.Lock()
+    searches = Counter()
+
+    class Planner(FakeTeam):
+        def decide(self, name, payload):
+            assert name == "planner"
+            return dict(branches=[dict(focus=q, en=q, web=q) for q in terms])
+
+    def query(plan, pages, limit, sources):
+        src, = sources
+        return src, plan["en" if src == channels[0] else "web"], pages[src]
+
+    def search(*args):
+        key = query(*args)
+        with lock:
+            searches[key] += 1
+        started.wait()
+        # Complete one non-head ticket first while both pools are full.
+        if key != ("Agent Reach", "lutz", 1):
+            assert release.wait(10)
+        return [], []
+
+    def interrupt_after_commit(event):
+        panel.apply(event)
+        if event["event"] == "tool" and event["active"] == 5:
+            snapshot = panel.snapshot()
+            assert all(t["active"] <= t["limit"] == 5 for t in snapshot["tools"])
+        if event["event"] == "retrieval":
+            snapshot = panel.snapshot()
+            assert len(snapshot["queries"]) == 10
+            found = [q for q in snapshot["queries"] if q["status"] == "已返回"]
+            assert [(q["source"], q["q"]) for q in found] == [("Agent Reach", "lutz")]
+            release.set()
+            raise RuntimeError("simulated interruption")
+
+    with pytest.raises(RuntimeError, match="simulated interruption"):
+        execute(cfg, folder, Planner, search, observer=interrupt_after_commit)
+    assert len(searches) == 10 and max(searches.values()) == 1
+    resumed = []
+    def finish(*args):
+        resumed.append(query(*args))
+        return [], []
+    result = execute(dict(cfg, resume=folder.name), folder, Planner, finish)
+    expected = {(src, term, 1) for src in channels for term in terms}
+    assert len(resumed) == 19 and set(resumed) == expected - {("Agent Reach", "lutz", 1)}
+    assert len(result["channels"]) == 20

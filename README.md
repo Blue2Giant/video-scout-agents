@@ -1,52 +1,65 @@
-![Video Scout · 四个 Agent Loop 并行检索游泳比赛，首轮无入选后按泳姿换词，再核验画面并汇总](docs/assets/agent-loop.gif)
+# Video Scout
 
-<p align="center"><strong>用一句话找视频，导出带时间点的核验清单。</strong></p>
-<p align="center">
-  <a href="INSTALL.md">安装配置</a> ·
-  <a href="docs/codex-enterprise.md">Codex 企业通道</a> ·
-  <a href="docs/guide.md">使用手册</a> ·
-  <a href="docs/reviews.md">审核与成本</a> ·
-  <a href="SECURITY.md">安全</a> ·
-  <a href="CONTRIBUTING.md">贡献</a>
-</p>
+用一句话描述要找的视频，Video Scout 会检索公开链接、核验原页与画面，并导出带命中时间点的 CSV 和 Excel 清单。适合需要持续补充、跨批排重、随时续跑的视频收集任务。
 
-**Video Scout** 是基于 [smolagents](https://github.com/huggingface/smolagents) 的本地视频寻源工具。一个 Planner 调度 1–8 个 Loop，从共享候选池领取任务。链接核验、元信息初审和画面复审可同时运行，默认各有与 Loop 数相同的工作线程。上方动图使用合成数据演示分支换词和审核。
+[安装配置](INSTALL.md) · [使用手册](docs/guide.md) · [审核与成本](docs/reviews.md) · [开发与测试](CONTRIBUTING.md)
 
-<details>
-<summary>展开实时看板动图与 Agent 分工</summary>
+![离线演示：四个 Loop 从规划、换词到画面审核和汇总](docs/assets/agent-loop.gif)
 
-[![四个分支的检索进度、入选时长与 Token 用量，点击查看完整看板](docs/assets/dashboard.gif)](docs/assets/dashboard.png)
+## 从这里开始
 
-- **01–02 规划与检索**　[Agent Reach](https://github.com/Panniantong/Agent-Reach) 和 [SearXNG](https://github.com/searxng/searxng) 独立排队、并行检索。
-- **03–04 并发审核**　原页核验和元信息初审分批处理。复审独立查看需求和画面，CLIP 与 FAISS 检索相似视频，存疑时交给仲裁 Agent。看板显示三组线程的实时占用。
-- **05 统一提交**　提交前复查 ID 和最新视觉索引。SQLite 保存队列、断点和用量。看板按 Loop 统计时长与 Token，使用 API 网关时另列预估费用。
-
-[查看完整看板](docs/assets/dashboard.png) · [查看静态架构图](docs/assets/pipeline.png)
-
-</details>
-
-## 快速开始
-
-在 macOS 或 Linux 上先安装 [uv](https://docs.astral.sh/uv/)。首次安装会联网下载依赖和视觉模型，离线演示无需 API Key。
+在 macOS 或 Linux 上安装 [uv](https://docs.astral.sh/uv/) 后，在本仓库根目录执行以下命令。首次安装会下载依赖和视觉模型。离线演示使用合成数据，无需模型密钥。
 
 ```bash
-git clone https://github.com/Blue2Giant/video-scout-agents.git
-cd video-scout-agents
-bash setup-cli.sh --standalone
-export PATH="$HOME/.local/bin:$PATH"
-video-scout --demo --loops 4
+bash install.sh
+./run --demo --loops 4
 ```
 
-## 发起一次寻源
+运行真实任务前，先按[企业 Codex 配置说明](docs/codex-enterprise.md)登录，或按[安装指南](INSTALL.md)配置网关。新安装默认使用企业 Codex 和 `gpt-6.1-sol`。模型调用按所选通道计量。
 
-新安装默认使用 [Codex 企业通道](docs/codex-enterprise.md) 和 `gpt-6.1-sol`。支持官方 CLI 的企业登录或工作区访问令牌。已有网关配置会保留。配置好 Compass 后，`video-scout ui --provider compass` 可临时切换。
+```bash
+./run ui --port 8978                     # 打开本机任务窗口
+./run "花样滑冰比赛" --count 100 --loops 10  # 或直接从命令行启动任务
+```
 
-> 只在 YouTube 找 20 条游泳比赛视频，每条至少 3 分钟，每位作者最多 2 条，排除教学和赛事预告。
+在任务窗口也可以直接输入「找 100 条花样滑冰比赛，每条至少 3 分钟，每位作者最多 2 条，开 10 个分支」。点 **识别需求**，核对目标、平台和预算后开始。已有 XLSX、CSV 或 TSV 可作为排重清单导入。
 
-1. 确认官方 Codex CLI 已登录企业账户，或先[配置其他网关](INSTALL.md#模型和密钥)。运行 `video-scout` 打开任务窗口。
-2. 粘贴需求，点击 **识别需求**。可在 **已有结果** 中选择旧任务或导入 XLSX、CSV、TSV 排重。
-3. 真实任务可能产生模型费用。核对平台、数量、时长和预算后，点击 **开始寻源**。
+## 一个 Loop 对应多少并发？
 
-每入选一条视频，程序就把原页链接、时长和命中时间点写入 CSV，并定期更新 Excel。任务可随时暂停、断点续跑。
+Planner 为每个 Loop 分配检索方向。**Agent Reach** 搜 YouTube，**SearXNG** 聚合网页和视频索引。两个渠道各有独立配额，默认每个渠道的搜索位为 `max(1, Loop 数 // 2)`，奇数向下取整。两个审核池分别按 Loop 数配置。下表是两个搜索渠道均启用时的并发上限。
 
-默认严格模式使用 YouTube 或 B 站公开的时间轴预览，无需下载视频。**累计时长按整片计算**。使用素材前，请按命中时间点回看并确认授权。
+| Loop 数 | Agent Reach 搜索 | SearXNG 搜索 | 元信息初审 | 画面复审 |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 1 | 1 | 1 |
+| 5 | 2 | 2 | 5 | 5 |
+| 10 | 5 | 5 | 10 | 10 |
+
+- **搜索**　各 Loop 共享每个渠道的搜索位。不同查询可以同时执行，某个查询的下一页要等上一页结果入库后再决定。库存充足时暂停补搜，先处理已有候选。
+- **审核**　原页链接先由独立的核验池处理，默认也有与 Loop 数相同的工作位。初审按批次判断元信息，复审独立查看时间轴画面。繁忙的 Loop 可以使用其他 Loop 空出的审核位。可分别用 `--link-workers`、`--review-workers` 和 `--vision-workers` 指定 1–10 位。
+- **入选**　协调器统一复查视频 ID 和视觉相似度，提交 SQLite 后更新导出。实际入选速度取决于渠道返回量、原页和预览是否可访问，以及模型响应时间。看板显示各渠道的实际占用、上限与排队数。
+
+[查看完整看板](docs/assets/dashboard.png) · [查看审核规则](docs/reviews.md)
+
+## 暂停、续跑与结果
+
+在窗口点 **暂停并保存**，或在采集终端按一次 Ctrl+C。程序等待在途请求结算，保留已入选记录、尚待提交的查询和审核队列。恢复时使用原模型通道与身份。
+
+```bash
+./run --list-sessions          # 查看任务 ID、已入选数量和进度
+./run --resume latest          # 继续最近的任务
+./run --resume "$RUN_ID"       # 将 RUN_ID 设为列表中要恢复的任务 ID
+```
+
+每项任务的 `runs/<任务ID>/` 中都有持续更新的 **已入选.csv**；阶段和最终工作簿包含原页链接、整片时长与命中时间点。累计时长按整片计算。使用素材前，请按命中时间点回看并确认授权。
+
+## 仓库导航
+
+| 位置 | 内容 |
+| --- | --- |
+| [src/](src/) | Planner、查询队列、渠道适配、审核、断点与导出 |
+| [static/](static/) | 任务窗口、实时看板和调度流程图 |
+| [tests/](tests/) | 离线回归测试，覆盖乱序返回、并发审核和断点恢复 |
+| [scripts/](scripts/) | 源码分发与发布检查 |
+| [docs/](docs/) | 使用手册、模型通道配置和审核说明 |
+
+[贡献指南](CONTRIBUTING.md) · [安全说明](SECURITY.md)

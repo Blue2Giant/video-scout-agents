@@ -241,11 +241,11 @@ STAGE_WORKERS=("link_workers","review_workers","vision_workers")
 def stage_workers(cfg,parser):
     """Derive unselected stage limits from this job's saved or requested loop count."""
     loops=cfg.setdefault("loops",1)
-    if type(loops) is not int or not 1<=loops<=8:parser.error("Loop 范围是 1 到 8")
+    if type(loops) is not int or not 1<=loops<=10:parser.error("Loop 范围是 1 到 10")
     for name in STAGE_WORKERS:
         if cfg.get(name) is None:cfg[name]=loops
-        if type(cfg[name]) is not int or not 1<=cfg[name]<=8:
-            parser.error("链接核验、元信息初审和画面复审的并发数应为 1 到 8")
+        if type(cfg[name]) is not int or not 1<=cfg[name]<=10:
+            parser.error("链接核验、元信息初审和画面复审的并发数应为 1 到 10")
 
 
 def parse(argv=None, *, form=False):
@@ -271,10 +271,10 @@ def parse(argv=None, *, form=False):
     p.add_argument("--max-per-author",type=int,default=0,help="每个站点每位作者的入选上限，0 表示不限")
     p.add_argument("--queue-high",type=int,help="候选库存高水位，达到后暂停派发新检索")
     p.add_argument("--prefetch-pages",type=int,help="每轮每个分支在每个检索渠道最多发出的页数，1 到 4")
-    p.add_argument("--link-workers",type=int,help="并行链接核验数，1 到 8，默认与 Loop 数相同")
-    p.add_argument("--review-workers",type=int,help="并行元信息初审批次，1 到 8，默认与 Loop 数相同")
-    p.add_argument("--vision-workers",type=int,help="并行画面复审数，1 到 8，默认与 Loop 数相同")
-    p.add_argument("--loops",type=int,default=3,help="并发检索分支 1 到 8，默认 3")
+    p.add_argument("--link-workers",type=int,help="并行链接核验数，1 到 10，默认等于 Loop 数")
+    p.add_argument("--review-workers",type=int,help="并行元信息初审批次，1 到 10，默认等于 Loop 数")
+    p.add_argument("--vision-workers",type=int,help="并行画面复审数，1 到 10，默认等于 Loop 数")
+    p.add_argument("--loops",type=int,default=3,help="并发检索分支 1 到 10，默认 3")
     p.add_argument("--patience",type=int,default=2,help="换词后连续无入选且无库存的早停轮数，0 关闭")
     p.add_argument("--total-hours",type=float,help="累计整片小时数，可用小数，与 --total-seconds 二选一")
     p.add_argument("--demo",action="store_true",help="离线游泳示例，模拟回执，无真实费用")
@@ -307,7 +307,9 @@ def parse(argv=None, *, form=False):
     args=list(sys.argv[1:] if argv is None else argv)
     flags={x.split("=")[0] for x in args if x.startswith("--")}
     a=p.parse_args(args)
-    if not a.resume:stage_workers(vars(a),p)
+    if not a.resume:
+        a.worker_overrides=[k for k in STAGE_WORKERS if getattr(a,k) is not None]
+        stage_workers(vars(a),p)
     if a.ui:
         if a.topic or flags-{"--ui","--port","--no-open","--google-token-env"}:
             p.error("窗口模式支持 --port、--no-open 和 --google-token-env，其余条件在窗口内设置")
@@ -383,8 +385,8 @@ def parse(argv=None, *, form=False):
             saved["channels"]=routes
         old_scheduler="prefetch_pages" not in saved
         worker_flags={"--"+key.replace("_","-") for key in STAGE_WORKERS}
-        if flags-worker_flags-{"--resume","--existing","--work-filter","--channel-filter","--google-token-env","--total-hours","--total-seconds","--count","--rounds","--max-checks","--token-budget","--budget-usd","--no-dashboard","--no-open","--port","--linger","--retry-unknown"}:
-            p.error("恢复保留原筛选条件和分支。换平台或筛选条件请用 --continue-from")
+        if flags-worker_flags-{"--loops","--resume","--existing","--work-filter","--channel-filter","--google-token-env","--total-hours","--total-seconds","--count","--rounds","--max-checks","--token-budget","--budget-usd","--no-dashboard","--no-open","--port","--linger","--retry-unknown"}:
+            p.error("恢复保留原筛选条件。换平台或筛选条件请用 --continue-from")
         for k in ("rounds","max_checks","count","total_seconds"):
             if k=="count" and "--count" not in flags:continue
             if k=="total_seconds" and not {"--total-hours","--total-seconds"} & flags:continue
@@ -404,8 +406,19 @@ def parse(argv=None, *, form=False):
             from meter import resume_limits
             try:saved.update(resume_limits(ROOT/"runs"/"memory.sqlite3",a.resume,saved,a.token_budget,a.budget_usd))
             except ValueError as exc:p.error(str(exc))
+        if "--loops" in flags:
+            if a.loops < saved.get("loops",1):
+                p.error("恢复保留原筛选条件，已有分支只能增加")
+            saved["loops"]=a.loops
+        # Older checkpoints store effective limits without recording which were manual.
+        overrides=set(saved.get("worker_overrides",[k for k in STAGE_WORKERS if saved.get(k) is not None]))
         for key in STAGE_WORKERS:
-            if getattr(a,key) is not None:saved[key]=getattr(a,key)
+            if getattr(a,key) is not None:
+                saved[key]=getattr(a,key)
+                overrides.add(key)
+            elif key not in overrides:
+                saved[key]=None
+        saved["worker_overrides"]=sorted(overrides)
         stage_workers(saved,p)
         saved.setdefault("patience",2)
         for key,default in dict(languages=[],facets=[],max_per_author=0,queue_high=None,

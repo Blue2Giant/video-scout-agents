@@ -356,8 +356,8 @@ def parse_intent(text: str) -> dict:
     loop=r"(?:分支|loops?\b|branches\b|agents?\b|线程|并发|并行)"
     take("loops",rf"(?:开启?|启动|使用|设置|用|use|run|with)?\s*({_NUM})\s*(?:个|路|条)?\s*(?:并行|并发|parallel)?\s*{loop}")
     take("loops",rf"{loop}\s*(?:数(?:量)?|设置)?\s*(?:为|是|[:=])?\s*({_NUM})")
-    if result["loops"]>8:
-        raise ValueError("分支数应在 1 到 8 之间")
+    if result["loops"]>10:
+        raise ValueError("分支数应在 1 到 10 之间")
     body,topics=_category_targets(body)
     body=_duration(body,result)
     if 0<result["max_seconds"]<result["min_seconds"]:

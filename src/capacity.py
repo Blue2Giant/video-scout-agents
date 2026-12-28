@@ -8,6 +8,11 @@ ALIASES = {"youtube":"YouTube","yt":"YouTube","b站":"B站","bilibili":"B站","b
 DIRECT={"B站":"OpenCLI","YouTube":"Agent Reach"}
 
 
+def search_slots(source, loops):
+    """Each parallel search channel gets half the Loop count, rounded down."""
+    return max(1, loops // 2) if source in ("Agent Reach", "SearXNG") else 1
+
+
 def platform_name(name):
     return ALIASES.get(name.casefold(),name)
 

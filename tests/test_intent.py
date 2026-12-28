@@ -115,7 +115,7 @@ def test_ambiguity():
 
 
 @pytest.mark.parametrize("text", ["", "   ", "游"*801, "请找30条视频","游泳，分支数为0",
-                                  "搜跑步，开九个分支","只在抖音找体操视频","体操，累计三小时，累计五小时",
+                                  "搜跑步，开十一个分支","只在抖音找体操视频","体操，累计三小时，累计五小时",
                                   "游泳，每条10到5分钟","游泳，每条至少5分钟，每条最多3分钟"])
 def test_invalid_or_conflicting_constraints(text):
     with pytest.raises(ValueError):

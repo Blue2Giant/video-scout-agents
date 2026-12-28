@@ -40,7 +40,7 @@ def stage_limits(cfg):
     return cfg["link_workers"], cfg["review_workers"], cfg["vision_workers"]
 
 
-@pytest.mark.parametrize("loops", [1, 3, 5, 8])
+@pytest.mark.parametrize("loops", [1, 3, 5, 8, 10])
 def test_stage_limits_follow_loops_in_cli_and_ui(loops):
     assert stage_limits(config("--loops", str(loops))) == (loops,)*3
     body = dict(topic="冰球", scope="冰球视频", loops=loops, count=100, total_seconds=0,
@@ -59,9 +59,9 @@ def test_stage_limits_independent_of_each_other_and_page_cap():
 
 
 @pytest.mark.parametrize("option", ["--link-workers", "--review-workers", "--vision-workers"])
-@pytest.mark.parametrize("value", ["0", "9"])
+@pytest.mark.parametrize("value", ["0", "11"])
 def test_worker_bounds(option, value):
-    with pytest.raises(ValueError, match="1 到 8"):
+    with pytest.raises(ValueError, match="1 到 10"):
         scout.parse(["冰球", option, value], form=True)
 
 
@@ -77,9 +77,11 @@ def test_resume_worker_limits_follow_original_loops_and_saved_overrides(tmp_path
     ui = studio.arguments(dict(resume=folder.name), None)
     assert stage_limits(scout.parse(ui, form=True)) == (7, 2, 4)
     changed = scout.parse([*resume, "--link-workers=8", "--vision-workers", "1"])
+    expanded = scout.parse([*resume, "--loops", "10"])
+    assert expanded["loops"] == 10 and stage_limits(expanded) == (10, 2, 4)
     assert changed["loops"] == 7 and stage_limits(changed) == (8, 2, 1)
     assert json.loads((folder / "config.json").read_text()) == saved
-    with pytest.raises(ValueError, match="1 到 8"):
+    with pytest.raises(ValueError, match="1 到 10"):
         scout.parse([*resume, "--vision-workers", "0"], form=True)
     with pytest.raises(ValueError, match="原筛选条件"):
         scout.parse([*resume, "--loops", "3"], form=True)
@@ -348,3 +350,18 @@ def test_parallel_ledger_cached_write_reject_unknown_and_reopen(tmp_path):
             restored.cached("arbitrator")
     finally:
         db.close()
+
+
+def test_ten_search_loops_have_ten_workers_per_stage():
+    from memory import batch_lane
+    cfg = config("--loops", "10")
+    assert cfg["loops"] == 10 and stage_limits(cfg) == (10, 10, 10)
+    assert batch_lane("10:2") == 10 and batch_lane("9") == 9
+    with pytest.raises(RuntimeError):
+        batch_lane("11:1")
+
+
+@pytest.mark.parametrize("loops,slots", [(1,1), (2,1), (3,1), (5,2), (9,4), (10,5)])
+def test_search_slots_per_channel(loops, slots):
+    assert capacity.search_slots("Agent Reach", loops) == capacity.search_slots("SearXNG", loops) == slots
+    assert capacity.search_slots("OpenCLI", loops) == 1

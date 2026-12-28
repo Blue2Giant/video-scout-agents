@@ -185,7 +185,7 @@ def _read(root,job,versions):
     settings=dict(channels=[],rounds=0,count=0,model=report.get("model",""),provider=report.get("provider",""),
                   vision="metadata")
     settings.update(cfg)
-    if not 1<=settings.get("loops",1)<=8 or len(settings["channels"])>16:raise ValueError
+    if not 1<=settings.get("loops",1)<=10 or len(settings["channels"])>16:raise ValueError
     panel=live.Panel(settings,folder)
     s=panel.data
     # A config flag alone cannot establish a previous-session baseline.

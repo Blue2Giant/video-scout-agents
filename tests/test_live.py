@@ -283,3 +283,19 @@ def test_legacy_unknown_owner_not_all_given_to_global():
     u=_usage(dict(tokens=450,roles=[dict(role="planner",tokens=150),dict(role="reviewer",tokens=300)],
                   lanes=[dict(loop=0,tokens=450),dict(loop=1,tokens=0)]))
     assert u["tokens"]==450 and "lanes" not in u
+
+
+def test_same_source_finishes_one_search_while_another_keeps_running(tmp_path):
+    p=_small_panel(tmp_path)
+    source="Agent Reach"
+    _emit(p,0,"start")
+    _emit(p,1,"assignment",branches=[],search_limits={source:2})
+    _emit(p,2,"tool",loop=1,source=source,active=1,q="axel",page=1)
+    _emit(p,3,"tool",loop=2,source=source,active=2,q="lutz",page=1)
+    _emit(p,4,"retrieval",loop=2,probe=7,channels=[dict(source=source,rows=3)])
+    _emit(p,5,"tool",loop=2,source=source,active=1,finished=True)
+    s=p.snapshot()
+    tool,=s["tools"]
+    assert (tool["active"],tool["limit"],tool["loop"],tool["q"])==(1,2,1,"axel")
+    assert [row["searching"] for row in s["loops"]]==[[source],[]]
+    assert [(q["q"],q["status"]) for q in s["queries"]]==[("axel","检索中"),("lutz","已返回")]

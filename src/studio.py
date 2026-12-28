@@ -43,7 +43,7 @@ def current_workbook(folder):
 PUBLIC=("shared_budget","work_filter","channel_filter","uncapped","topic","platforms","loops","count","total_seconds","min_seconds","max_seconds","max_per_author",
         "facets","languages","vision","token_budget","budget_usd","max_checks","rounds")
 LIMITS={"count":(1,1000000),"total_seconds":(0,3600000000000),"min_seconds":(0,2147483647),
-        "max_seconds":(0,2147483647),"loops":(1,8),"max_per_author":(0,1000000),
+        "max_seconds":(0,2147483647),"loops":(1,10),"max_per_author":(0,1000000),
         "token_budget":(1,10**12),"budget_usd":(0.000001,10**7),"max_checks":(1,1000000),
         "rounds":(1,1000000)}
 RESUME_FIELDS={"count","total_seconds","token_budget","budget_usd","max_checks","rounds"}

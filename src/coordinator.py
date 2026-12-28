@@ -203,16 +203,18 @@ class Coordinator:
         query=dict(lane["scheduled"][src],loop=num)
         with mem.db:
             counts=mem.ingest(s["turn"],{src:query},raw,[note])
-            s["stats"]=dict(Counter(s["stats"])+counts)
-            s["completed"].append([num,src])
-            # A ticket remains at the head of its lane until its results commit.
-            queue=s["tickets"][src]
-            queue.pop(0)
+            stats=dict(Counter(s["stats"])+counts)
+            completed=[*s["completed"],[num,src]]
+            # In-flight tickets stay durable until their own results commit.
+            remaining=s["tickets"][src].copy()
+            remaining.remove(lane)
             following=self.next_ticket(lane,src,counts,note)
-            if following:queue.append(following)
+            if following:remaining.append(following)
             probe=mem.db.execute("SELECT MAX(id) FROM probes WHERE job=? AND turn=?",
                                  (mem.job,s["turn"])).fetchone()[0]
-            mem.save(s)
+            mem.save(dict(s,stats=stats,completed=completed,tickets={**s["tickets"],src:remaining}))
+        s.update(stats=stats,completed=completed)
+        s["tickets"][src]=remaining
         self.log("retrieval",round=s["turn"],loop=num,pages={src:query["page"]},
                  channels=[note],pending=mem.pending(),probe=probe,q=query["q"],
                  page=query["page"],strategy=query["strategy"],**counts)
@@ -345,6 +347,8 @@ class Coordinator:
                     queues[src].append(dict(loop=lane["loop"],scheduled=lane["scheduled"],more=[spare] if spare else []))
             self.save()
         queues=s["tickets"]
+        search_limits={src:capacity.search_slots(src,cfg["loops"]) for src in cfg["channels"]}
+        searching={src:set() for src in cfg["channels"]}
         executed=Counter(r.get("loop",1) for r in s["records"][-s["used"]:] if r["round"]==turn) if s["used"] else Counter()
         link_limit=cfg.get("link_workers",len(lanes))
         review_limit=cfg.get("review_workers",len(lanes))
@@ -359,7 +363,7 @@ class Coordinator:
         regulate=cfg.get("bulk",False) or bool(cfg.get("queue_high"))
         high,low=bounds["high"],bounds["low"]
         self.log("assignment",round=turn,branches=lanes,pending=mem.pending(),
-                 waiting={k:len(v) for k,v in queues.items()})
+                 waiting={k:len(v) for k,v in queues.items()},search_limits=search_limits)
         # Only clean records enter the checkpoint. Signed storyboard URLs stay here.
         cache={}
         active={}
@@ -396,14 +400,13 @@ class Coordinator:
                 executed[batch_lane(key)]+=1
                 cache.pop(row["n"],None)
         report("分配检索与审核任务",True)
-        with (ThreadPoolExecutor(3) as tools, ThreadPoolExecutor(link_limit,thread_name_prefix="link") as links,
+        with (ThreadPoolExecutor(sum(search_limits.values()),thread_name_prefix="search") as tools, ThreadPoolExecutor(link_limit,thread_name_prefix="link") as links,
               ThreadPoolExecutor(review_limit,thread_name_prefix="review") as initial,
               ThreadPoolExecutor(visual_limit,thread_name_prefix="visual") as final):
             while True:
                 if self.stop and self.stop.is_set() and (not paused or isinstance(paused,WaitBudget)):
                     paused=StopBudget("已按要求停止，保留断点")
                 met=self.progress()["met"]
-                resources={v[2] for v in active.values() if v[0]=="search"}
                 if paused and not active:
                     if isinstance(paused,WaitBudget):
                         paused=None  # Peers settled. Recheck before spending the unused part.
@@ -424,10 +427,14 @@ class Coordinator:
                 elif not any(queues.values()):reason="优先消化库存" if s["reuse"] else "本轮可用查询已执行完"
                 if not reason:
                     for src,queue in queues.items():
-                        if queue and src not in resources:
-                            branch=queue[0]
+                        claimed=searching[src]
+                        for branch in queue:
+                            if len(claimed)>=search_limits[src]:break
+                            lane=branch["loop"]
+                            if lane in claimed:continue
+                            claimed.add(lane)
                             query=branch["scheduled"][src]
-                            self.log("tool",loop=branch["loop"],source=src,active=1,waiting=len(queue)-1,
+                            self.log("tool",loop=lane,source=src,active=len(claimed),waiting=len(queue)-len(claimed),
                                      q=query["q"],page=query["page"],strategy=query["strategy"])
                             active[tools.submit(self.search,branch,src)]=("search",branch,src)
                 if not met and not paused and free_checks()>0:
@@ -527,6 +534,7 @@ class Coordinator:
                 for f in list(active):
                     if f not in ready:continue
                     kind,num,ref=active.pop(f)
+                    if kind=="search":searching[ref].remove(num["loop"])
                     try:result=f.result()
                     except Exception as exc:
                         # A failed worker never discards another lane's paid response.
@@ -534,7 +542,8 @@ class Coordinator:
                         continue
                     if kind=="search":
                         self.ingest(num,ref,result)
-                        self.log("tool",loop=num["loop"],source=ref,active=0,waiting=len(queues[ref]))
+                        self.log("tool",loop=num["loop"],source=ref,finished=True,active=len(searching[ref]),
+                                 waiting=len(queues[ref])-len(searching[ref]))
                     elif kind=="link":
                         # Persist the exact metadata and order before a model request.
                         # A process crash after receipt can then reuse that decision.

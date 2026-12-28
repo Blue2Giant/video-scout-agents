@@ -116,6 +116,10 @@ def mix(lists):
     return [x for batch in zip_longest(*lists) for x in batch if x is not None]
 
 def search(plan,page,limit,channels=SOURCES):
+    if len(channels)==1:
+        src=channels[0]
+        rows,note=run(src,plan,page[src] if isinstance(page,dict) else page,limit)
+        return rows,[note]
     with ThreadPoolExecutor(3) as pool:
         results=list(pool.map(lambda s:run(s,plan,page[s] if isinstance(page,dict) else page,limit), channels))
     return mix([a[0] for a in results]),[a[1] for a in results]

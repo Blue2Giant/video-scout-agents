@@ -12,7 +12,7 @@ PAGE_SIZE=20
 
 def batch_lane(key):
     """A lane can own multiple batches. Old checkpoints use the lane number alone."""
-    if not isinstance(key,str) or not re.fullmatch(r"[1-8](?::[1-9][0-9]*)?",key):
+    if not isinstance(key,str) or not re.fullmatch(r"(?:[1-9]|10)(?::[1-9][0-9]*)?",key):
         raise RuntimeError("断点批次编号无效")
     return int(key.split(":",1)[0])
 

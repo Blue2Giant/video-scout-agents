@@ -76,7 +76,14 @@ def _snapshot(db,job,cfg):
     tasks=st.get("jobs",{})
     if "jobs" in st:
         Memory.check_wave(st,db,space,job,numbers,checked)
-        if st["phase"]=="wave" and {l["loop"] for l in st["lanes"]}!=set(lanes):
+        # A resumed job can expand at the next planning boundary. Validate
+        # the unfinished wave against the exact branches saved for that round.
+        expected=set(lanes)
+        if st["phase"]=="wave" and plans and plans[-1].get("branches"):
+            planned=plans[-1]["branches"]
+            if [b["loop"] for b in planned]==list(range(1,len(planned)+1)) and len(planned)<len(lanes):
+                expected=set(range(1,len(planned)+1))
+        if st["phase"]=="wave" and {l["loop"] for l in st["lanes"]}!=expected:
             raise ValueError("断点中缺少当前轮的分支，无法确认全部进度")
     elif st.get("batch"):
         tasks={"1":dict(phase=st["phase"],items=st["batch"])}

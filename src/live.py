@@ -113,7 +113,7 @@ class Panel:
         s["queries"].append(row)
         s["queries"]=s["queries"][-MAX_QUERIES:]
         s["query_count"]+=1
-        self.searches[src]=row
+        self.searches[(src,lane)]=row
         return row
 
     def _ledger(self,e):
@@ -151,13 +151,17 @@ class Panel:
         tool=next((t for t in self.data["tools"] if t["name"]==src),None)
         if not tool:return ""
         tool.update(active=e["active"],waiting=e.get("waiting",0))
-        if tool["active"]:
+        if tool["active"] and not e.get("finished"):
             q=self._query(src,lane,e)
             tool.update(loop=lane,q=q["q"],page=q["page"])
             return f'{src} 检索 {q["q"]} · P{q["page"]}'
-        q=self.searches.pop(src,None)
+        q=self.searches.pop((src,lane),None)
         if q and q["status"]=="检索中":q["status"]="无回执"
-        tool.update(loop=0,q="",page=0)
+        remaining=next((r for (source,_),r in self.searches.items() if source==src),None)
+        if remaining:
+            tool.update(loop=remaining["loop"],q=remaining["q"],page=remaining["page"])
+        else:
+            tool.update(loop=0,q="",page=0)
         return ""
 
     def _retrieval(self,e,lane,row):
@@ -172,11 +176,11 @@ class Panel:
         channels=e.get("channels",[])
         for c in channels:
             src=c["source"]
-            q=self.searches.pop(src,None)
+            q=self.searches.pop((src,lane),None)
             if q is None:
                 q=self._query(src,lane,dict(q=e.get("q") or c.get("q"),page=e.get("page") or e.get("pages",{}).get(src),
                                             strategy=e.get("strategy")))
-                self.searches.pop(src,None)
+                self.searches.pop((src,lane),None)
             failed=str(c.get("note","")).startswith("渠道失败")
             q.update(status="检索失败" if failed else "已返回",raw=c.get("rows",e.get("raw",0)))
             if e.get("q"):q["q"]=e["q"]
@@ -333,7 +337,9 @@ class Panel:
                 queries=[f'{src} · {v["q"]} · P{v["page"]}' for src,v in b["scheduled"].items()]
                 r.update(focus=b["focus"],queries=queries,stage="queued" if queries else "idle",
                          detail="等待工具" if queries else "等待候选")
-            for tool in s["tools"]:tool.update(waiting=e.get("waiting",{}).get(tool["name"],0))
+            for tool in s["tools"]:
+                name=tool["name"]
+                tool.update(waiting=e.get("waiting",{}).get(name,0),limit=e.get("search_limits",{}).get(name,1))
             queued=sum(e.get("waiting",{}).values())
             p.update(status="done" if queued else "idle",focus=" · ".join(dict.fromkeys(x["focus"] for x in s["loops"])))
             text=f'分配 {len(e["branches"])} 个 Loop，共 {queued} 次待检索'
@@ -440,7 +446,7 @@ class Panel:
                 if not running:
                     for kind in ("link","review","visual"):row.pop(kind+"_active",None)
                 # Retrieval is orthogonal to candidate processing and may overlap it.
-                sources=[t["name"] for t in s["tools"] if t["active"] and t["loop"]==row["loop"]]
+                sources=[src for src,lane in self.searches if lane==row["loop"]]
                 row["searching"]=sources
                 if sources and not row.get("inflight") and row["stage"] in ("idle","plan","queued","done"):
                     row.update(stage="search",detail="、".join(sources)+" 检索中")
