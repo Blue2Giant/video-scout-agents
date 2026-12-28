@@ -17,6 +17,7 @@ from campaign import Campaign
 import capacity
 import continuity
 import control
+import funnel
 import cli_config
 import history_index
 import interim
@@ -552,15 +553,19 @@ class Studio:
                     if panel and state["active"]==panel.folder.name:
                         state.update(launch=panel.launch,pausing=app.stop.is_set())
                     return self.send(state)
-                if self.path=="/api/state":
+                if self.path in ("/api/state","/api/growth"):
                     state=app.running()
-                    if state:return self.send(state)
-                    if panel:return self.send(panel.snapshot())
-                    return self.send({"error":"当前没有实时任务"},404)
-                key=re.fullmatch(r"/api/archive/(\d{8}-\d{6}-[0-9a-f]{6})",self.path)
+                    if not state and panel:state=panel.snapshot()
+                    if not state:return self.send({"error":"当前没有实时任务"},404)
+                    if self.path=="/api/state":return self.send(state)
+                    folder=panel.folder if panel and panel.folder.name==state["job"] else app.root/state["job"]
+                    return self.growth(folder,state)
+                key=re.fullmatch(r"/api/archive/(\d{8}-\d{6}-[0-9a-f]{6})(/growth)?",self.path)
                 if key:
-                    try:return self.send(app.task_state(key[1]))
+                    try:state=app.task_state(key[1])
                     except ValueError as exc:return self.send({"error":str(exc)},404)
+                    if key[2]:return self.growth(app.root/key[1],state)
+                    return self.send(state)
                 download=re.fullmatch(r"/history/(\d{8}-\d{6}-[0-9a-f]{6})\.(csv|stage\.xlsx)",self.path)
                 if download:
                     job,ext=download.groups()
@@ -588,6 +593,10 @@ class Studio:
                 doc=(STATIC/name).read_text()
                 tag='<meta name="scout-session" content="'+app.secret+'">'
                 return self.send(doc.replace("<head>","<head>"+tag,1).encode())
+
+            def growth(self,folder,state):
+                points=funnel.growth(folder,state["vision"],state["round"])
+                return self.send(dict(job=state["job"],points=points))
 
             def do_POST(self):
                 if not self.allowed(True):return self.send({"error":"请从本机窗口重新打开"},403)

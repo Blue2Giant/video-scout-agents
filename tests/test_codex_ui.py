@@ -24,7 +24,7 @@ class Element {
   checkValidity(){return true}
   querySelector(q){return this.nodes[q]??=new Element()}
   querySelectorAll(){return []}
-  setAttribute(){}
+  setAttribute(key,value){(this.attrs??={})[key]=String(value)}
   removeAttribute(){}
   addEventListener(){}
   cloneNode(){return new Element()}
@@ -32,6 +32,7 @@ class Element {
 const window=new Element(),document=new Element(),location={pathname:'/'};
 document.getElementById=id=>document.querySelector(id);
 document.createElement=()=>new Element();
+document.createElementNS=()=>new Element();
 document.getElementById('category').content={firstElementChild:new Element()};
 document.body=new Element();window.scrollTo=()=>{};
 const matchMedia=()=>({matches:false});
@@ -156,26 +157,40 @@ function distributionVisible(update){
 """)
 
 
-def test_curve_switches_attribution_zoom_and_metadata_mode():
+def test_growth_lines_follow_rounds_and_switch_origin_and_stage():
     run("dashboard", "$('seek').oninput", r"""
 const data={raw:180,valid:92,fresh:45,checked:40,page:27,initial:23,frames:19,distinct:15,visual:12,accepted:10};
-latest={job:'A',loops:[{loop:1},{loop:2}],vision:'strict',funnel:{1:data,2:data}};
-const points=()=>$('curveStages').children.map(el=>el.children[0].textContent);
+latest={job:'A',round:3,loops:[{loop:1},{loop:2}],vision:'strict',funnel:{1:data,2:data}};
+curveHistory={job:'A',points:[{1:[60,30,20,15,7,6,5,4,3,2]},{1:Object.values(data)}]};
+const read=()=>$( 'curveStages').children.map(el=>el.children[2].textContent);
+const lines=()=>$('curveLines').children.map(p=>p.attrs.d);
 renderCurve(latest);
-assert.deepEqual(points(),['360','184','90','80','54','46','38','30','24','20']);
-assert.match($('curveDetail').textContent,/去掉 94 条重复/);
+assert.deepEqual(read(),['360','184','90','80','54','46','38','30','24','20']);
+assert.equal(new Set($('curveLines').children.map(p=>p.attrs.stroke)).size,10);
+assert.equal(lines().length,10);
+assert(lines().every(d=>d.startsWith('M0.00 300.00') && d.split('L').length===4));
+assert.equal($('curveStages').children[0].children[3].textContent,'+180');
+$('curvePlot').onkeydown({key:'ArrowLeft',preventDefault(){}});
+assert.equal($('curveRound').textContent,'第 2 轮');
+assert.equal(read()[0],'180');
+assert.equal($('curveStages').children[0].children[3].textContent,'+120');
 $('curveLoop').value='2';$('curveLoop').onchange();
-assert.equal(points()[0],'180');
-assert.equal($('curveStages').children[2].children[2].textContent,'48.9%');
+assert.equal(read()[0],'180');
+assert.deepEqual(curveModel.values[1],Array(10).fill(0));
 $('curveStages').children[6].onfocus();
 assert.match($('curveDetail').textContent,/预览画面/);
-$('curveView').onclick();
-assert.deepEqual(points(),['40','27','23','19','15','12','10']);
-renderCurve({...latest,job:'B',vision:'metadata'});
-assert.deepEqual(points(),['360','184','90','80','54','46','20']);
-renderCurve({...latest,job:'C',funnel:{0:data,1:data}});
-assert(!$('curveTotal').textContent.includes('入选率'));
-assert.match($('curveDetail').textContent,/复用库存/);
+$('curveStages').children[0].onclick();
+assert.equal(lines()[0],'');
+$('curveReview').onclick();
+assert.equal(lines().filter(Boolean).length,7);
+$('curveVision').onclick();
+assert.equal(lines().filter(Boolean).length,5);
+$('curveAll').onclick();
+assert.equal(lines().filter(Boolean).length,10);
+renderCurve({...latest,job:'B',vision:'metadata',round:1});
+assert.deepEqual(read(),['360','184','90','80','54','46','20']);
+renderCurve({...latest,job:'C'});
+assert(!lines().some(Boolean)); // missing history must not invent earlier values
 renderCurve({job:'legacy'});
 assert($('retention').hidden);
 """)

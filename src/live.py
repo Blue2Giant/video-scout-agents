@@ -466,6 +466,12 @@ class Panel:
                 if self.headers.get("Host")!=address or self.headers.get("Sec-Fetch-Site")=="cross-site":
                     return self.send_error(403)
                 if self.path=="/":blob,mime=html,"text/html; charset=utf-8"
+                elif self.path=="/api/growth":
+                    with panel.lock:
+                        turn,vision=panel.data["round"],panel.data["vision"]
+                    points=funnel.growth(panel.folder,vision,turn)
+                    blob=json.dumps(dict(job=panel.folder.name,points=points),separators=(",",":")).encode()
+                    mime="application/json; charset=utf-8"
                 elif self.path=="/api/state":
                     blob=json.dumps(panel.snapshot(),ensure_ascii=False,separators=(",",":")).encode()
                     mime="application/json; charset=utf-8"
@@ -522,4 +528,5 @@ def offline(folder):
             interval*=2
     if not frames:raise RuntimeError("没有可回放的事件")
     if frames[-1]["revision"]!=panel.data["revision"]:frames.append(panel.snapshot())
-    return build(frames,folder/"运行回放.html")
+    points=funnel.growth(folder,panel.data["vision"],panel.data["round"])
+    return build(frames,folder/"运行回放.html",points)

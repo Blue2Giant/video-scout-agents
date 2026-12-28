@@ -59,32 +59,55 @@ header {background:#fff; border-bottom:1px solid var(--line)}
 #checkpointText {flex:1; min-width:min(280px,100%); overflow-wrap:anywhere}
 #collection {margin-bottom:14px}
 #retention {margin-bottom:14px}
-#retention .heading {gap:8px 12px}
-#retention select {padding:5px 8px; border-radius:8px; border:1px solid var(--line); color:var(--ink); font:inherit; font-size:13px; background:white}
-#retention select:focus-visible {outline:3px solid #df9124}
+#retention .heading {gap:9px 14px; padding-bottom:8px}
 #curveTotal {color:var(--teal); font-weight:650}
-#curveView[aria-pressed="true"] {color:var(--teal); background:var(--mint); border-color:#a9dacf}
-#curveTrack {min-width:calc(94px * var(--steps)); margin:4px 12px 0; position:relative}
-#curvePlot {position:absolute; top:33px; height:132px; width:calc(100% - 100% / var(--steps)); left:calc(50% / var(--steps)); overflow:visible}
-#curveStages {display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); position:relative}
-#curveStages button {position:relative; padding:177px 0 9px; background:none; border:0; border-radius:8px; text-align:center; white-space:nowrap}
-#curveStages button:is(:hover,:focus-visible) {background:#00796d0a}
-#curveStages b {position:absolute; top:var(--y); transform:translate(-50%,-100%); left:50%; padding:0 3px 10px; font-size:17px; text-shadow:0 0 4px white,0 0 8px white}
-#curveStages b::after {content:""; position:absolute; bottom:-6px; left:calc(50% - 6px); width:6px; height:6px; border:3px solid #157d89; background:white; border-radius:50%}
-#curveStages button:first-child b::after {border-color:var(--blue)}
-#curveStages button:last-child b::after {background:var(--teal); border-color:var(--teal); box-shadow:0 0 0 5px #00796d20}
-#curveStages button:last-child {color:var(--teal)}
-#curveStages button:is(:hover,:focus-visible) b::after {box-shadow:0 0 0 5px #147e8824}
-#curveStages small {display:block; color:var(--muted); font-size:12px; font-weight:450; margin-top:1px}
+#curveLoop {font:inherit; font-size:13px; padding:5px 8px; border-radius:8px; border:1px solid var(--line); color:var(--ink); background:white}
+#curveLoop:focus-visible,#curvePlot:focus-visible {outline:3px solid #df9124; outline-offset:3px}
+#curvePresets {display:flex; gap:2px; padding:3px; background:#edf3f7; border-radius:9px}
+#curvePresets button {border:0; background:transparent; min-height:26px; color:var(--muted); padding:3px 10px; border-radius:6px}
+#curvePresets [aria-pressed="true"] {background:white; color:var(--teal); box-shadow:0 1px 4px #1239501f}
+#curveGrid {display:grid; grid-template-columns:minmax(0,1fr) 314px; gap:24px; padding:4px 18px 14px 20px}
+#curveChart {display:flex; flex-direction:column; min-width:0; color:var(--muted); font-size:12px}
+#curveChart .line {align-items:baseline; gap:6px; flex-wrap:wrap}
+#curveChart .line b {font-size:12px}
+#curvePlot {min-height:265px; margin:22px 17px 30px 60px; position:relative; flex:1; cursor:crosshair; touch-action:pan-y; user-select:none}
+#curvePlot svg,#curveAxis,#curvePins {position:absolute; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none}
+#curveAxis span {position:absolute; left:0; top:var(--at); right:0; border-top:1px dashed #dbe6ee}
+#curveAxis span:last-child {border-top:1px solid #b4c6d1}
+#curveAxis b {position:absolute; right:calc(100% + 12px); transform:translateY(-50%); font-weight:450}
+#curveTicks span {position:absolute; top:calc(100% + 8px); left:var(--at); transform:translateX(-50%); pointer-events:none}
+#curveLines path {fill:none; stroke-width:2.5; stroke-linecap:round; stroke-linejoin:round; vector-effect:non-scaling-stroke}
+#curveLines path[data-focus="on"] {stroke-width:4; stroke-dasharray:none}
+#curveLines path[data-focus="off"],#curvePins i[data-focus="off"] {opacity:.1}
+#curveGuide {position:absolute; inset-block:0; left:var(--at); width:1px; background:#647d92; pointer-events:none}
+#curvePins i {position:absolute; width:10px; height:10px; border:2px solid white; border-radius:50%; transform:translate(-50%,-50%); box-shadow:0 0 0 1px var(--tone); left:var(--x); top:var(--y); background:var(--tone)}
+#curvePins i[data-focus="on"] {z-index:1}
+#curveLegend {padding-left:14px; border-left:1px solid var(--line)}
+#curveLegendHead,#curveStages button {display:grid; width:100%; grid-template-columns:22px 1fr 79px 66px; align-items:center; text-align:right; gap:7px; padding:3px 9px}
+#curveLegendHead {color:var(--muted); font-size:12px; margin-bottom:4px}
+#curveRound {grid-column:span 2; text-align:left; color:var(--ink); font-size:13px}
+#curveStages button {min-height:30px; border:0; font-size:13px; font-weight:500; font-variant-numeric:tabular-nums}
+#curveStages button:hover {background:#f1f6f9}
+#curveStages button[aria-pressed="false"] {color:#748897}
+#curveStages button[aria-pressed="false"] i {opacity:.28}
+#curveStages i {border-top:3px solid var(--tone)}
+#curveStages i[data-dash="true"] {border-top-style:dashed}
+#curveStages span {text-align:left}
+#curveStages b {font-size:14px}
+#curveStages small {color:var(--teal); font-size:12px}
+#curveStages button[aria-pressed="false"] small {color:inherit}
 #curveNote {background:#f6f9fb; border-top:1px solid #e7eff3; padding:9px 20px; display:flex; gap:4px 16px; justify-content:space-between; flex-wrap:wrap; color:var(--muted); font-size:12px}
 #curveDetail {color:var(--blue)}
-@media (max-width:680px) {
-  #retention .heading {padding:12px 14px}
-  #retention .spacer {flex-basis:100%; height:0}
-  #curveTrack {min-width:calc(83px * var(--steps)); margin-inline:4px}
-  #curveStages b {font-size:15px}
+@media (max-width:840px) {
+  #curveGrid {grid-template-columns:minmax(0,1fr); padding:4px 14px 12px; gap:10px}
+  #curvePlot {min-height:225px; margin-left:51px; font-size:11px}
+  #curveLegend {padding:8px 0 0; border:0; border-top:1px solid var(--line)}
+  #retention .heading {padding:12px 14px; gap:8px}
+  #retention .spacer {display:none}
+  #curveTotal {margin-right:auto}
   #curveNote {padding:9px 14px}
-  #curveScroll::after {content:"左右滑动查看所有环节"; display:block; padding:0 14px 6px; font-size:11px; color:var(--muted)}
+  #curveStages button {min-height:32px}
+  #curvePresets button {padding:3px 8px}
 }
 .collected {display:flex; align-items:center; flex-wrap:wrap; background:linear-gradient(95deg,#e2f6f0,#f5fafb); padding:14px 20px; gap:12px 0}
 .collected>div {flex:1; padding:0 18px; min-width:142px}
@@ -384,31 +407,34 @@ footer {padding:16px 2px 24px; font-size:12px}
         <div><span id="countLabel">已入选 / 目标</span><strong id="count">—</strong></div>
       </div>
     </section>
-    <section class="panel" id="retention" aria-label="各环节累计保留条数" hidden>
+    <section class="panel" id="retention" aria-label="各环节累计增长曲线" hidden>
       <div class="heading">
-        <h2>候选留存曲线</h2>
+        <h2>采集增长曲线</h2>
         <span id="curveTotal"></span>
         <span class="spacer"></span>
-        <select id="curveLoop" aria-label="按搜索来源查看留存条数"></select>
-        <button type="button" id="curveView" aria-pressed="false">放大审核段</button>
-      </div>
-      <div id="curveScroll">
-        <div class="tableWrap" tabindex="0" aria-label="各阶段保留条数与占上一步比例，窄屏可左右滚动">
-          <div id="curveTrack">
-            <svg id="curvePlot" viewBox="0 0 1000 132" preserveAspectRatio="none" aria-hidden="true">
-              <defs>
-                <linearGradient id="lineTint" gradientUnits="userSpaceOnUse" x2="1000"><stop stop-color="#245a9c"/><stop offset="1" stop-color="#00796d"/></linearGradient>
-                <linearGradient id="areaTint" x2="0" y2="1"><stop stop-color="#3998c8" stop-opacity=".19"/><stop offset="1" stop-color="#16aa93" stop-opacity=".04"/></linearGradient>
-              </defs>
-              <path d="M0 0H1000 M0 44H1000 M0 88H1000 M0 132H1000" stroke="#dae6ed" stroke-dasharray="4 4"/>
-              <path id="curveArea" fill="url(#areaTint)"/>
-              <path id="curveLine" fill="none" stroke="url(#lineTint)" stroke-linejoin="round" stroke-linecap="round" stroke-width="3" vector-effect="non-scaling-stroke"/>
-            </svg>
-            <div id="curveStages"></div>
-          </div>
+        <select id="curveLoop" aria-label="按搜索来源查看增长曲线"></select>
+        <div id="curvePresets" role="group" aria-label="选择曲线范围">
+          <button id="curveAll" type="button">全部环节</button>
+          <button id="curveReview" type="button">审核段</button>
+          <button id="curveVision" type="button">画面段</button>
         </div>
       </div>
-      <div id="curveNote"><span id="curveDetail"></span><span id="curveHint"></span></div>
+      <div id="curveGrid">
+        <div id="curveChart">
+          <div class="line"><b>累计条数</b><span>Loop 轮次 · <span id="curveRange"></span></span></div>
+          <div id="curvePlot" tabindex="0" role="slider" aria-label="查看指定 Loop 轮次的各项累计条数" aria-valuemin="0">
+            <div id="curveAxis"></div>
+            <div id="curveTicks"></div>
+            <svg viewBox="0 0 1000 300" preserveAspectRatio="none" aria-hidden="true" id="curveLines"></svg>
+            <div id="curveGuide"></div><div id="curvePins"></div>
+          </div>
+        </div>
+        <div id="curveLegend">
+          <div id="curveLegendHead"><strong id="curveRound"></strong><span>累计条数</span><span>本轮新增</span></div>
+          <div id="curveStages"></div>
+        </div>
+      </div>
+      <div id="curveNote"><span id="curveDetail"></span><span id="curveHint">点击图例可隐藏或显示曲线，纵轴随之调整</span></div>
     </section>
     <section class="panel" id="collection" aria-label="已入选视频时长和分支账单">
       <div class="collected">
@@ -580,6 +606,7 @@ footer {padding:16px 2px 24px; font-size:12px}
     </div>
     <footer id="caption">本地只读看板 · 暂停动画或回放不会中断后台任务。</footer>
   </main>
+  <script type="application/json" id="growthData"></script>
   <script type="application/json" id="recording"></script>
   <script>
 'use strict';
@@ -604,82 +631,159 @@ function hhmmss(value) {
   const t = Math.max(0,Math.floor(n(value)));
   return [Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(x => String(x).padStart(2,'0')).join(':');
 }
-let zoomCurve = false, curveFocus = '', curveJob = null;
+// Numeric columns are in funnel.STAGES order. A point is the end of one round.
 const curveSteps = [
-  ['raw','搜索返回','所有检索渠道返回的候选，含重复项和不支持的链接。'],
-  ['valid','有效链接','能识别视频 ID 且符合平台范围的链接，尚未检查原页。'],
-  ['fresh','去重入池','排除重复 ID、别名和历史清单后，新加入候选池的条数。'],
-  ['checked','处理完成','已有最终处理记录的候选。排队和审核中的候选暂不计入。'],
-  ['page','原页通过','原页可访问，标题和时长与搜索信息相符。'],
-  ['initial','初审放行','通过规则和主题初审。严格模式下，主题存疑的候选也会送去看画面。'],
-  ['frames','取得预览','成功取得至少一帧预览画面的视频数。每个视频只计一次。'],
-  ['distinct','画面去重','预览有效，排除了静态、重复或疑似重复画面，进入视觉审核。'],
-  ['visual','画面通过','画面审核通过且命中超过一半的采样帧。提交时仍要核对最新索引和作者限额。'],
-  ['accepted','最终入选','通过全部启用的核验并已写入本任务入选清单。']
+  ['raw','搜索返回','#305cdd','所有检索渠道返回的候选，包含重复和不支持的链接。'],
+  ['valid','有效链接','#008f9e','符合平台范围且能识别视频 ID 的链接。'],
+  ['fresh','去重入池','#e78312','排除重复 ID、别名和历史清单后新增的候选。'],
+  ['checked','处理完成','#874fd0','已提交处理记录的候选，排队和审核中的候选暂不计入。'],
+  ['page','原页通过','#d44966','原页可访问，标题和时长与搜索信息相符。'],
+  ['initial','初审放行','#427b28','通过初审，含严格模式下送往画面复审的存疑候选。'],
+  ['frames','取得预览','#009ee0','取得至少一帧预览画面的视频数。'],
+  ['distinct','画面去重','#a5572a','预览有效且排除了静态、重复或疑似重复画面的候选。'],
+  ['visual','画面通过','#cf41b3','画面审核通过且命中超过一半采样帧的视频数。'],
+  ['accepted','最终入选','#006c56','通过全部检查并已写入本任务入选清单的视频数。']
 ];
-function renderCurve(s) {
-  const groups = s.funnel;
-  $('retention').hidden = !groups || !!s.progress?.restoring;
-  if ($('retention').hidden) return;
-  const picker = $('curveLoop');
-  if (curveJob !== s.job) {
-    curveJob = s.job;
-    picker.value = '';
-    zoomCurve = false;
-    curveFocus = '';
-  }
-  const lanes = new Set([...(s.loops || []).map(l=>l.loop),...Object.keys(groups).map(Number)]);
-  const options = [['','全部 Loop'], ...Array.from(lanes).filter(i=>i>0).sort((a,b)=>a-b).map(i=>[String(i),'Loop '+i])];
-  if (groups['0']) options.push(['0','复用库存']);
-  const choice = options.some(([id])=>id===picker.value) ? picker.value : '';
-  rows('curveLoop', options, 'option', [], (option,[id,label])=>{
-    option.value=id;
-    put(option,label);
-  });
-  picker.value = choice;
-  const totals = choice ? [groups[choice] || {}] : Object.values(groups);
-  const values = Object.fromEntries(curveSteps.map(([key])=>[key,totals.reduce((a,row)=>a+n(row[key]),0)]));
-  const stock = choice === '0', reused = !choice && n(groups['0']?.checked);
-  const review = zoomCurve || stock;
-  const steps = curveSteps.filter(([key],i)=>(!review || i>=3) &&
-    (s.vision!=='metadata' || !['frames','distinct','visual'].includes(key)));
-  $('curveView').hidden = stock;
-  $('curveView').setAttribute('aria-pressed',String(zoomCurve));
-  set('curveView',zoomCurve?'查看全部环节':'放大审核段');
-  const base = review?'checked':'raw';
-  const rate = !review && reused ? '' : ' · 入选率 ' + portion(values.accepted,values[base]);
-  set('curveTotal',(review?'已处理 ':'搜索 ')+number(values[base])+' → 入选 '+number(values.accepted)+rate);
-  const peak = Math.max(1,...steps.map(([key])=>values[key]));
-  const height = key => 132 * (1-values[key]/peak);
-  const line = steps.map(([key],i)=>(i?'L':'M')+(1000*i/(steps.length-1)).toFixed(2)+' '+height(key).toFixed(2)).join(' ');
-  $('curveLine').setAttribute('d',line);
-  $('curveArea').setAttribute('d',line+' L1000 132 H0 Z');
-  $('curveTrack').setAttribute('style','--steps:'+steps.length);
-  const overview = review ? '审核结果按已提交记录累计，每条视频计一次。' :
-    '过滤 '+number(values.raw-values.valid)+' 条链接 · 去掉 '+number(values.valid-values.fresh)+' 条重复'+
-    (reused?' · 另有 '+number(reused)+' 条来自复用库存':'');
-  const explain = () => {
-    const step = steps.find(([key])=>key===curveFocus);
-    set('curveDetail',step?step[1]+' · '+step[2]:overview);
-  };
-  rows('curveStages',steps,'button',['b','span','small'],(el,step)=>{
-    const [key,label] = step, i = steps.indexOf(step), value = values[key];
-    const prev = i ? values[steps[i-1][0]] : 0;
-    const ratio = !i ? '基数' : key==='checked' && reused ? '含复用' : portion(value,prev);
-    el.type='button';
-    el.setAttribute('style','--y:'+(33+height(key)).toFixed(2)+'px');
-    el.setAttribute('aria-label',label+' '+number(value)+' 条，'+(ratio.endsWith('%')?'占上一步 '+ratio:ratio));
-    put(el.children[0],number(value));
-    put(el.children[1],label);
-    put(el.children[2],ratio);
-    el.onmouseenter=el.onfocus=el.onclick=()=>{curveFocus=key;explain()};
-    el.onmouseleave=el.onblur=()=>{curveFocus='';explain()};
-  });
-  explain();
-  set('curveHint','占上一步比例 · 按搜索来源归属 · 排队和在途不算淘汰');
+const curveColors = curveSteps.map(step=>step[2]);
+const curveDashes = ['','','','6 5','','','','6 5','','6 5'];
+let curveJob = null, curveIndex = null, curveFocus = null, curveModel = null;
+let curveHidden = new Set(), curvePreset = 0;
+let curveHistory = {points:JSON.parse($('growthData').textContent || '[]')};
+
+function curveValues(groups,choice) {
+  const rows = choice ? [groups[choice] || {}] : Object.values(groups);
+  return curveSteps.map(([key],i)=>rows.reduce((sum,row)=>sum+n(Array.isArray(row)?row[i]:row[key]),0));
 }
-$('curveLoop').onchange = () => {curveFocus='';renderCurve(viewing || latest)};
-$('curveView').onclick = () => {zoomCurve=!zoomCurve;curveFocus='';renderCurve(viewing || latest)};
+function curveScale(max) {
+  const unit = 10 ** Math.max(0,Math.floor(Math.log10(Math.max(1,max)/5)));
+  return 5 * unit * [1,1.5,2,2.5,3,4,5,6,8,10].find(v=>Number.isInteger(v*unit) && v*unit*5>=max);
+}
+function curveReadout() {
+  if (!curveModel) return;
+  const {last,values,stages,top,full,stock} = curveModel;
+  const index = !full || curveIndex == null ? last : Math.min(last,Math.max(0,curveIndex));
+  const x = 100*index/Math.max(last,1);
+  const current = values[index], previous = values[index-1];
+  const label = index ? '第 '+number(index)+' 轮' : '起点';
+  set('curveRound',label);
+  $('curvePlot').setAttribute('aria-valuenow',index);
+  $('curvePlot').setAttribute('aria-valuetext',label+'，累计入选 '+number(current[9])+' 条');
+  $('curveGuide').setAttribute('style','--at:'+x+'%');
+  const focus = curveHidden.has(curveFocus) ? null : curveFocus;
+  const detail = focus == null ? (full?'在图上滑动或用方向键逐轮查看':'缺少历史轮次，仅展示当前累计值') :
+    curveSteps[focus][1]+' · '+curveSteps[focus][3];
+  set('curveDetail',detail);
+  rows('curvePins',stages,'i',[],(el,i)=>{
+    el.hidden=curveHidden.has(i);
+    el.setAttribute('style','--x:'+x+'%;--y:'+(100-100*current[i]/top)+'%;--tone:'+curveColors[i]);
+    const mode = focus==null ? '' : focus===i ? 'on' : 'off';
+    el.dataset.focus=mode;
+    $('curveLines').children[stages.indexOf(i)].dataset.focus=mode;
+  });
+  rows('curveStages',stages,'button',['i','span','b','small'],(el,i)=>{
+    const [,name,tone,description]=curveSteps[i], visible=!curveHidden.has(i);
+    const delta = previous ? current[i]-previous[i] : null;
+    el.type='button';
+    el.title=description;
+    el.setAttribute('aria-pressed',String(visible));
+    el.setAttribute('style','--tone:'+tone);
+    el.children[0].dataset.dash=String(!!curveDashes[i]);
+    put(el.children[1],name);
+    put(el.children[2],number(current[i]));
+    put(el.children[3],delta==null?'—':(delta>0?'+':'')+number(delta));
+    el.onmouseenter=el.onfocus=()=>{curveFocus=i;curveReadout()};
+    el.onmouseleave=el.onblur=()=>{curveFocus=null;curveReadout()};
+    el.onclick=()=>{
+      if (visible && stages.filter(k=>!curveHidden.has(k)).length===1) curveHidden.clear();
+      else if (visible) curveHidden.add(i);
+      else curveHidden.delete(i);
+      curvePreset=curveHidden.size?-1:0;
+      curveFocus=null;
+      renderCurve(viewing || latest);
+    };
+  });
+}
+function renderCurve(s) {
+  const groups=s.funnel;
+  $('retention').hidden=!groups || !!s.progress?.restoring;
+  if ($('retention').hidden) return;
+  const picker=$('curveLoop');
+  if (curveJob!==s.job) {
+    curveJob=s.job;
+    picker.value='';
+    curveHidden.clear();
+    curvePreset=0;
+    curveIndex=curveFocus=null;
+  }
+  const lanes=new Set([...(s.loops||[]).map(l=>l.loop),...Object.keys(groups).map(Number)]);
+  const options=[['','全部 Loop'],...Array.from(lanes).filter(i=>i>0).sort((a,b)=>a-b).map(i=>[String(i),'Loop '+i])];
+  if (groups['0']) options.push(['0','复用库存']);
+  const choice=options.some(([id])=>id===picker.value)?picker.value:'';
+  rows('curveLoop',options,'option',[],(option,[id,label])=>{option.value=id;put(option,label)});
+  picker.value=choice;
+  const stock=choice==='0', strict=s.vision!=='metadata';
+  const stages=curveSteps.map((_,i)=>i).filter(i=>(!stock||i>=3)&&(strict||i<6||i===9));
+  if (stages.every(i=>curveHidden.has(i))) {curveHidden.clear();curvePreset=0}
+  $('curveVision').hidden=!strict;
+  $('curveReview').hidden=stock;
+  for (const [button,start] of [['curveAll',0],['curveReview',3],['curveVision',5]])
+    $(button).setAttribute('aria-pressed',String(curvePreset===start));
+
+  const last=Math.max(0,n(s.round)), now=curveValues(groups,choice);
+  const past=curveHistory.points, full=last<=1 || (past.length>=last-1 && (embedded||curveHistory.job===s.job));
+  const values=[curveSteps.map(()=>0)];
+  if (full) for (let i=0;i<last-1;i++) values.push(curveValues(past[i],choice));
+  values[last]=now;
+  const top=curveScale(Math.max(...stages.filter(i=>!curveHidden.has(i)).map(i=>now[i])));
+  curveModel={last,values,top,stages,full,stock};
+  set('curveTotal','已入选 '+number(now[9])+' 条');
+  set('curveRange',last ? '第 1–'+number(last)+' 轮' : '等待首轮');
+  $('curvePlot').setAttribute('aria-valuemax',last);
+  rows('curveAxis',[0,1,2,3,4,5],'span',['b'],(el,i)=>{
+    el.setAttribute('style','--at:'+(20*i)+'%');
+    put(el.children[0],number(top*(5-i)/5));
+  });
+  const ticks=Math.min(last,matchMedia('(max-width:640px)').matches?4:8);
+  const labels=Array.from({length:ticks+1},(_,i)=>Math.round(last*i/Math.max(1,ticks)));
+  rows('curveTicks',labels,'span',[],(el,i)=>{
+    el.setAttribute('style','--at:'+(100*i/Math.max(1,last))+'%');
+    put(el,number(i));
+  });
+  rows('curveLines',stages,'path',[],(path,i)=>{
+    const visible=!curveHidden.has(i);
+    path.setAttribute('stroke',curveColors[i]);
+    path.setAttribute('stroke-dasharray',curveDashes[i]||'none');
+    path.setAttribute('d',!visible||!full?'':values.map((v,t)=>
+      (t?'L':'M')+(1000*t/Math.max(1,last)).toFixed(2)+' '+(300-300*v[i]/top).toFixed(2)).join(' '));
+  });
+  curveReadout();
+}
+function curveSelect(event) {
+  if (!curveModel?.full) return;
+  const rect=$('curvePlot').getBoundingClientRect();
+  curveIndex=Math.round((event.clientX-rect.left)/rect.width*curveModel.last);
+  curveReadout();
+}
+$('curvePlot').onpointerdown=$('curvePlot').onpointermove=curveSelect;
+$('curvePlot').onpointerleave=e=>{if (e.pointerType==='mouse') {curveIndex=null;curveReadout()}};
+$('curvePlot').onkeydown=e=>{
+  if (!curveModel?.full) return;
+  const last=curveModel.last, current=curveIndex??last;
+  const dest={ArrowLeft:current-1,ArrowRight:current+1,Home:0,End:last,Escape:last}[e.key];
+  if (dest==null) return;
+  e.preventDefault();
+  curveIndex=Math.max(0,Math.min(dest,last));
+  curveReadout();
+};
+function curveFilter(start) {
+  curvePreset=start;
+  curveHidden=new Set(Array.from({length:start},(_,i)=>i));
+  curveIndex=curveFocus=null;
+  renderCurve(viewing||latest);
+}
+$('curveLoop').onchange=$('curveAll').onclick=()=>curveFilter(0);
+$('curveReview').onclick=()=>curveFilter(3);
+$('curveVision').onclick=()=>curveFilter(5);
 function renderLanes(s) {
   const {progress:g={},usage:u={},loops=[]} = s;
   const billing = new Map((u.lanes || []).map(r => [r.loop,r]));
@@ -789,7 +893,7 @@ function rows(id, items, tag, children, update) {
   items.forEach((item,i) => {
     let row = parent.children[i];
     if (!row) {
-      row = make(tag);
+      row = tag==='path' ? document.createElementNS('http://www.w3.org/2000/svg',tag) : make(tag);
       row.append(...children.map(make));
       parent.append(row);
     }
@@ -1333,6 +1437,28 @@ if (typeof location !== 'undefined' && (savedId || location.pathname === '/monit
   };
   updateService();
 } else if (!embedded) updateService = () => showCheckpoint(latest);
+// Only closed rounds are fetched. The last point comes from the regular
+// state poll, so it updates within the round, including on resume.
+async function loadGrowth(s) {
+  if (curveHistory.job!==s.job) curveHistory={job:s.job,points:[]};
+  const history=curveHistory;
+  if (!s.funnel || history.points.length>=s.round-1 || history.pending || history.retry>Date.now()) return;
+  history.pending=true;
+  const abort=new AbortController(), deadline=setTimeout(()=>abort.abort(),30000);
+  try {
+    const res=await fetch(savedId?'/api/archive/'+savedId+'/growth':'/api/growth',{cache:'no-store',signal:abort.signal});
+    if (!res.ok) throw new Error('Missing rounds');
+    const data=await res.json();
+    if (history!==curveHistory || data.job!==s.job || !Array.isArray(data.points)) return;
+    history.points=data.points;
+    if (data.points.length<s.round-1) history.retry=Date.now()+30000;
+  } catch {history.retry=Date.now()+5000}
+  finally {
+    clearTimeout(deadline);
+    history.pending=false;
+    if (history===curveHistory && latest) renderCurve(viewing||latest);
+  }
+}
 function receive(s) {
   if (!s || !s.status || !Array.isArray(s.loops)) throw new Error('Invalid server state');
   if (latest && (latest.job !== s.job || latest.mode !== s.mode)) {
@@ -1343,6 +1469,7 @@ function receive(s) {
   }
   offline = false;
   latest = s;
+  loadGrowth(s);
   // Ignore wall-clock ticks when recording the last 300 distinct states.
   const {elapsed,...state} = s;
   const key = s.revision==null ? JSON.stringify(state) : [s.revision,s.pausing,s.lifecycle,s.status,s.launch].join('/');

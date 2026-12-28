@@ -1,7 +1,13 @@
 """Committed candidate counts, attributed to the original search, not the reviewer."""
+from contextlib import closing
+from functools import lru_cache
+import json
+import sqlite3
+from threading import Lock
 
 STAGES = ("raw", "valid", "fresh", "checked", "page", "initial",
           "frames", "distinct", "visual", "accepted")
+LANES = frozenset(str(i) for i in range(11))
 
 
 def public(rows):
@@ -10,7 +16,7 @@ def public(rows):
         return {}
     return {key: {stage: row[stage] for stage in STAGES}
             for key, row in rows.items()
-            if key in {str(i) for i in range(11)} and isinstance(row, dict)
+            if key in LANES and isinstance(row, dict)
             and all(type(row.get(stage)) is int and row[stage] >= 0 for stage in STAGES)}
 
 
@@ -60,3 +66,77 @@ class Funnel:
             totals["visual"] += int(passed)
         totals["accepted"] += int(accepted)
         return {key: totals.copy()}
+
+
+def public_points(points):
+    """Compact per-lane snapshots in STAGES order. No raw search or video fields."""
+    if not isinstance(points, list):
+        return []
+    return [{key: list(values) for key, values in point.items()
+             if key in LANES and isinstance(values, (tuple, list)) and len(values) == len(STAGES)
+             and all(type(n) is int and n >= 0 for n in values)}
+            for point in points if isinstance(point, dict)]
+
+
+class _History:
+    """Cache only closed rounds. The live funnel supplies the mutable last point."""
+    def __init__(self):
+        self.lock = Lock()
+        self.points = []
+        self.last_probe = self.last_n = 0
+        self.origins = {}
+
+    def read(self, path, job, vision, through):
+        with self.lock:
+            if through > len(self.points):
+                wal = path.with_name(path.name + "-wal")
+                opts = "?mode=ro" if wal.is_file() and wal.stat().st_size else "?mode=ro&immutable=1"
+                with closing(sqlite3.connect(path.as_uri() + opts, uri=True, timeout=2)) as db:
+                    db.execute("BEGIN")
+                    self._extend(db, job, vision, through)
+            return self.points[:through]
+
+    def _extend(self, db, job, vision, through):
+        # A later wave cannot start until all work in the preceding one has
+        # settled. Probe IDs and candidate numbers increase across waves.
+        probes = iter(db.execute("""SELECT id,turn,lane,raw,valid,fresh FROM probes
+            WHERE job=? AND id>? AND turn<=? ORDER BY id""", (job, self.last_probe, through)))
+        records = (json.loads(blob) for blob, in db.execute(
+            "SELECT data FROM results WHERE job=? AND n>? ORDER BY n", (job, self.last_n)))
+        probe, row = next(probes, None), next(records, None)
+        totals = Funnel(vision)
+        totals.origins = self.origins
+        if self.points:
+            totals.rows = {k: dict(zip(STAGES, v)) for k, v in self.points[-1].items()}
+        for turn in range(len(self.points) + 1, through + 1):
+            last_probe, last_n = self.last_probe, self.last_n
+            while probe and probe[1] == turn:
+                last_probe, _, lane, raw, valid, fresh = probe
+                totals.search(last_probe, lane, raw, valid, fresh)
+                probe = next(probes, None)
+            while row and row["round"] == turn:
+                # Attribute reviews to the round of processing, even when
+                # this candidate was discovered by another Loop much earlier.
+                last_n = row["n"]
+                totals.submit(row)
+                row = next(records, None)
+            self.points.append({key: tuple(values[k] for k in STAGES)
+                                for key, values in totals.rows.items() if key in LANES})
+            self.last_probe, self.last_n = last_probe, last_n
+
+
+@lru_cache(maxsize=8)
+def _history(path, inode, job, vision):
+    return _History()
+
+
+def growth(folder, vision, current):
+    """Return one point per prior round, shared by Studio, CLI and offline replay."""
+    path = (folder.parent / "memory.sqlite3").resolve()
+    if type(current) is not int or not 1 < current <= 1_000_000:
+        return []
+    try:
+        cache = _history(path, path.stat().st_ino, folder.name, vision)
+        return cache.read(path, folder.name, vision, current - 1)
+    except (sqlite3.Error, OSError, KeyError, ValueError, TypeError):
+        return []  # A legacy archive can still show its last measured totals.

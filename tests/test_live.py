@@ -43,6 +43,10 @@ def test_panel_and_archive(monkeypatch,tmp_path):
     assert all(0<=tool["active"]<=tool["limit"] for st in snapshots for tool in st["tools"])
     assert any(row["loop"]>0 for row in r["usage"]["calls"] if row["role"]=="auditor")
     html=offline(root).read_text()
+    points=json.loads(html.split('id="growthData">')[1].split("</script>")[0])
+    assert len(points)==1 and sum(row[0] for row in points[0].values())>0
+    assert all(row[-1]==0 for row in points[0].values())
+    assert "/api/growth" not in html
     assert json.loads(html.split('id="recording">')[1].split("</script>")[0])[-1]["funnel"]==s["funnel"]
     for private in ("private-gateway","/api/state","/result.xlsx","api_key","data:image/jpeg"):
         assert private not in html and private not in json.dumps(snapshots)

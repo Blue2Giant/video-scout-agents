@@ -76,7 +76,7 @@ def _public(frame):
     return data
 
 
-def build(frames, output):
+def build(frames, output, points=None):
     """Write a local 40-second HTML replay. Input is in event order, elapsed in seconds."""
     data = [_public(frame) for frame in frames]
     if not data:
@@ -94,6 +94,9 @@ def build(frames, output):
     page = page.replace("<title>Video Scout · 视频寻源", "<title>Video Scout · 离线回放", 1)
     page = page.replace(' href="/result.xlsx"', "", 1)
     page = page.replace(_DATA, _DATA + serialized, 1)
+    # Keep closed rounds once for the entire recording, outside individual frames.
+    history = '<script type="application/json" id="growthData">'
+    page = page.replace(history, history + json.dumps(funnel.public_points(points), separators=(",", ":")), 1)
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(page, encoding="utf-8")
