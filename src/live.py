@@ -335,6 +335,7 @@ class Panel:
             p.update(status="idle",chars=0,focus=text)
         elif t=="assignment":
             self._close_tools()
+            s["adjustment"]=str(e.get("adjustment") or "")[:240]
             self.scheduled.clear()
             for b in e["branches"]:
                 r=s["loops"][b["loop"]-1]

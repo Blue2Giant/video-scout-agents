@@ -10,6 +10,15 @@ STAGES = ("raw", "valid", "fresh", "checked", "page", "initial",
 LANES = frozenset(str(i) for i in range(11))
 
 
+def page_passed(row):
+    # Failed title/duration checks can already have a duration in older jobs.
+    if "page_passed" in row:
+        return bool(row["page_passed"])
+    return bool("preview_available" in row or "initial" in row or row.get("model_pending")
+                or row["status"] in ("时长不符", "主题不符", "原页通过", "入选", "视觉待核验")
+                or ("proof" in row and row["status"] != "待核验"))
+
+
 def public(rows):
     """Allow only complete numeric counters from a checkpoint or replay."""
     if not isinstance(rows, dict):
@@ -46,13 +55,7 @@ class Funnel:
         totals["checked"] += 1
         accepted = row["status"] == "入选"
         advanced = row.get("initial") == "yes" or (self.strict and row.get("initial") == "unsure")
-        # Older jobs predate page_passed. Failed title/duration checks can
-        # already have a duration, so seconds alone cannot establish a pass.
-        page = row.get("page_passed", "preview_available" in row or "initial" in row
-                       or row.get("model_pending") or row["status"] in
-                       ("时长不符", "主题不符", "原页通过", "入选", "视觉待核验")
-                       or ("proof" in row and row["status"] != "待核验"))
-        totals["page"] += int(bool(page))
+        totals["page"] += int(page_passed(row))
         totals["initial"] += int(advanced)
         if self.strict:
             frames = row.get("samples") or []

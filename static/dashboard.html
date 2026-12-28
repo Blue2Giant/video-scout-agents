@@ -98,6 +98,7 @@ header {background:#fff; border-bottom:1px solid var(--line)}
 #curveStages button[aria-pressed="false"] small {color:inherit}
 #curveNote {background:#f6f9fb; border-top:1px solid #e7eff3; padding:9px 20px; display:flex; gap:4px 16px; justify-content:space-between; flex-wrap:wrap; color:var(--muted); font-size:12px}
 #curveDetail {color:var(--blue)}
+#adjustment {padding:9px 20px; background:#ecf8f4; color:#126354; font-size:13px; overflow-wrap:anywhere}
 @media (max-width:840px) {
   #curveGrid {grid-template-columns:minmax(0,1fr); padding:4px 14px 12px; gap:10px}
   #curvePlot {min-height:225px; margin-left:51px; font-size:11px}
@@ -435,6 +436,7 @@ footer {padding:16px 2px 24px; font-size:12px}
         </div>
       </div>
       <div id="curveNote"><span id="curveDetail"></span><span id="curveHint">点击图例可隐藏或显示曲线，纵轴随之调整</span></div>
+      <div id="adjustment" hidden></div>
     </section>
     <section class="panel" id="collection" aria-label="已入选视频时长和分支账单">
       <div class="collected">
@@ -660,7 +662,7 @@ function curveScale(max) {
 }
 function curveReadout() {
   if (!curveModel) return;
-  const {last,values,stages,top,full,stock} = curveModel;
+  const {last,values,stages,top,full} = curveModel;
   const index = !full || curveIndex == null ? last : Math.min(last,Math.max(0,curveIndex));
   const x = 100*index/Math.max(last,1);
   const current = values[index], previous = values[index-1];
@@ -670,7 +672,7 @@ function curveReadout() {
   $('curvePlot').setAttribute('aria-valuetext',label+'，累计入选 '+number(current[9])+' 条');
   $('curveGuide').setAttribute('style','--at:'+x+'%');
   const focus = curveHidden.has(curveFocus) ? null : curveFocus;
-  const detail = focus == null ? (full?'在图上滑动或用方向键逐轮查看':'缺少历史轮次，仅展示当前累计值') :
+  const detail = focus == null ? (full?'在图上滑动或用方向键逐轮查看':curveHistory.pending?'正在读取历史轮次…':'缺少历史轮次，仅展示当前累计值') :
     curveSteps[focus][1]+' · '+curveSteps[focus][3];
   set('curveDetail',detail);
   rows('curvePins',stages,'i',[],(el,i)=>{
@@ -707,6 +709,8 @@ function renderCurve(s) {
   const groups=s.funnel;
   $('retention').hidden=!groups || !!s.progress?.restoring;
   if ($('retention').hidden) return;
+  $('adjustment').hidden=!s.adjustment;
+  set('adjustment',s.adjustment?'本轮规划 · '+s.adjustment:'');
   const picker=$('curveLoop');
   if (curveJob!==s.job) {
     curveJob=s.job;
@@ -735,9 +739,9 @@ function renderCurve(s) {
   if (full) for (let i=0;i<last-1;i++) values.push(curveValues(past[i],choice));
   values[last]=now;
   const top=curveScale(Math.max(...stages.filter(i=>!curveHidden.has(i)).map(i=>now[i])));
-  curveModel={last,values,top,stages,full,stock};
+  curveModel={last,values,top,stages,full};
   set('curveTotal','已入选 '+number(now[9])+' 条');
-  set('curveRange',last ? '第 1–'+number(last)+' 轮' : '等待首轮');
+  set('curveRange',last>1 ? '第 1–'+number(last)+' 轮' : last?'第 1 轮':'等待首轮');
   $('curvePlot').setAttribute('aria-valuemax',last);
   rows('curveAxis',[0,1,2,3,4,5],'span',['b'],(el,i)=>{
     el.setAttribute('style','--at:'+(20*i)+'%');

@@ -33,7 +33,7 @@ def public_stage_workers(queue):
 
 def _public(frame):
     # Never serialize the source job config, model responses, or credentials.
-    data = _fields(frame, "topic model provider job status stop round rounds elapsed vision retries last_retry isolated last_error")
+    data = _fields(frame, "topic model provider job status stop round rounds elapsed vision retries last_retry isolated last_error adjustment")
     data["mode"] = "replay"
     if frame.get("mode") == "demo":
         data["provider"] = "offline-demo"

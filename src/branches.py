@@ -7,6 +7,7 @@ from rapidfuzz.process import extractOne
 
 from memory import KEYS, encode, norm
 from searx_query import plain_query
+import adaptation
 import style_intent
 
 
@@ -38,6 +39,10 @@ zh 对应 OpenCLI，en 对应 Agent Reach，web 对应 SearXNG。给每个启用
 只有 YouTube 时，en 用站内搜索词，web 用不同的作者、系列、细分类或语言，定向站点由程序添加。
 facet_zh、facet_en、facet_web 分别用 15 字内中文标记具体子类。未启用渠道的字段填空字符串。
 memory 是跨轮摘要，adaptive.branches 是各 Loop 近期收益。根据条数及秒数缺口、库存和平台健康度分配方向。
+若有 adaptive.growth，gains 和 checked 按轮从旧到新排列。slower 表示实际增量与单位核验收益同时下降，即使仍有入选也要调整。
+按 routes 区分渠道。raw→valid 损失大时改用可核验平台的原生标题用语，valid→fresh 损失大时换发布者、系列、赛事或语言。
+checked→page 损失大时转向已验证可公开访问的来源，登录受限的渠道只给试探词。偏题时补充能区分同名内容的动作和场景，
+画面损失大时找主体持续出现的内容。renew 列出该渠道须换方向的 Loop 编号。保留高产方向，备用词与主词要有实质差别。
 累计时长缺口很大时优先寻找以该项目为主的完整单项比赛、长集锦、专项长课等，不能用混合主题凑时长。
 正常时可让高产分支继续翻页，避开冷却词。标记 expand 的分支必须改用未覆盖的下级类目或同类不同场景，
 禁止重复历史词、仅改词序或翻页。例如仅当主题为泛游泳时，可拆成蛙泳、蝶泳、仰泳等。
@@ -52,6 +57,9 @@ def payload(cfg, st, mem, base):
     base=dict(base)
     context = deepcopy(base["memory"]) if "memory" in base else mem.context(mem.history())
     context["adaptive"] = deepcopy(st.get("adaptive", {}))
+    growth = adaptation.assess(cfg, st, mem)
+    if growth:
+        context["adaptive"]["growth"] = growth
     # Keep at least one example of each kind when possible. Full exclusion sets
     # stay in the local ledger even when the model only sees a few examples.
     if "inventory" in base:
@@ -66,6 +74,10 @@ def payload(cfg, st, mem, base):
                 continue
             if "inventory" in context:
                 context.pop("inventory")
+                continue
+            if any("focus" in b for b in context["adaptive"].get("branches", [])):
+                for b in context["adaptive"]["branches"]:
+                    b.pop("focus", None)
                 continue
             raise ValueError("规划摘要超过 4200 字符，请检查渠道和分支摘要")
         context[longest].pop()
@@ -116,7 +128,7 @@ def _web_terms(branch):
     return dict(branch,web=chosen,alt_web=terms[1] if len(terms)>1 else "",facet_web=facet or chosen[:15])
 
 
-def schedule(cfg, st, mem, plan, hist):
+def schedule(cfg, st, mem, plan, hist, growth=None):
     """Allocate query pages once, before any workers start.
 
     A tool may serve several loops, but never the same normalized query twice
@@ -131,6 +143,8 @@ def schedule(cfg, st, mem, plan, hist):
     if set(cfg.get("platforms",[]))=={"YouTube"} and {"Agent Reach","SearXNG"}<=set(cfg["channels"]):
         proposals=[_web_terms(branch) for branch in proposals]
     adaptive = st.get("adaptive", {})
+    growth = growth or {}
+    routes = growth.get("routes", {})
     refresh = {b["loop"] for b in adaptive.get("branches", []) if b.get("expand")}
     used = {src: [] for src in cfg["channels"]}
     history = {src: [h["key"] for h in hist if h["src"] == src] for src in used}
@@ -145,13 +159,14 @@ def schedule(cfg, st, mem, plan, hist):
         expand = i + 1 in refresh or (adaptive.get("action") == "expand" and not refresh)
         options = {}
         allowed = set()
+        renew = {src for src, route in routes.items() if i + 1 in route["renew"]}
         for src, k in KEYS.items():
             if src not in used:
                 continue
             for field in (k, "alt_" + k):
                 q = keyword(branch.get(field, ""))
                 key = norm(q)
-                if not q or _near(key, used[src]) or (expand and _near(key, history[src])):
+                if not q or _near(key, used[src]) or ((expand or src in renew) and _near(key, history[src])):
                     continue
                 options[field] = q
                 allowed.add((src, key))
@@ -159,13 +174,15 @@ def schedule(cfg, st, mem, plan, hist):
         # Retain the existing backend checks for pagination, channel health,
         # platform restrictions and cooldown. Do not let a global top query
         # displace a different loop's assigned topic or undo an expansion.
-        relevant = hist if count == 1 and not expand and not style else [
+        relevant = hist if count == 1 and not expand and not renew and not style else [
             h for h in hist if h["cool"] or (h["src"], h["key"]) in allowed
         ]
         scheduled = mem.schedule(options, relevant)
         for src, row in scheduled.items():
             used[src].append(row["key"])
-            if expand:
+            if src in renew:
+                row["strategy"] = "低收益换词"
+            elif expand:
                 row["strategy"] = "子类扩词"
         focus = (branch.get("focus") or "").strip()[:40]
         if not focus:
@@ -183,6 +200,7 @@ def schedule(cfg, st, mem, plan, hist):
                 spare[src]=dict(q=text,key=key,page=1,facet=text[:24],strategy="探索备用子类")
                 used[src].append(key)
             if spare:lane["spares"]=spare
+    adaptation.apply(result, growth, st.get("turn", 0) + 1)
     # Persist with the job checkpoint. Empty allocations differ from tools
     # failing after receiving work, including after a mid-wave restart.
     st["branch_round"] = [b["loop"] for b in result if b["scheduled"]]
@@ -194,8 +212,10 @@ def feedback(cfg, st, metrics, pending):
     prior = st.get("adaptive", {})
     streak = prior.get("streak", 0)
     issued = st.pop("branch_round", None)
-    winners = sum(m["won"] for m in metrics)
-    checked = sum(m["checked"] for m in metrics)
+    # Wave patience follows real commits, including inventory from earlier
+    # searches. Per-query performance below still follows the original probe.
+    winners = sum(m.get("accepted", m["won"]) for m in metrics)
+    checked = sum(m.get("executed", m["checked"]) for m in metrics)
     active = [] if st.get("reuse") else [m for m in metrics if issued is None or m["loop"] in issued]
     evidence = [m for m in active if not m["failed"]]
     patience = cfg.get("patience", 2)

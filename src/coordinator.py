@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from copy import copy
 from types import SimpleNamespace
 import math, sqlite3, subprocess, threading
-import branches, capacity, unicodedata
+import adaptation, branches, capacity, unicodedata
 from memory import encode, KEYS, PAGE_SIZE, batch_lane
 from meter import current_loop, WaitBudget, StopBudget
 from review import (classify,detail_checks,known,matches,check_fatal,item_error,
@@ -130,6 +130,7 @@ class Coordinator:
              (pending>=cap and pending>=max(5,3*need["missing"]) and not cfg["expand_each_round"]
               and not limits["time_short"] and st.get("adaptive",{}).get("action")!="expand")))
         chars=0
+        growth={}
         if reuse:
             lanes=[dict(loop=i+1,focus="复用待核验候选",scheduled={}) for i in range(cfg["loops"])]
             self.log("reuse_queue",round=turn,pending=pending)
@@ -152,11 +153,13 @@ class Coordinator:
             self.save()
             self.log("planner_context",round=turn,memory=context,chars=chars,progress=need)
             plan=cached or self.team.decide("planner",data)
-            lanes=branches.schedule(cfg,st,mem,plan,hist)
+            growth=context.get("adaptive",{}).get("growth",{})
+            lanes=branches.schedule(cfg,st,mem,plan,hist,growth)
         st.pop("plan_input",None)
         focus=" · ".join(dict.fromkeys(x["focus"] for x in lanes))
         st["plans"].append(dict(round=turn,backlog=pending,context_chars=chars,
                                 focus=focus,branches=lanes,scheduled=lanes[0]["scheduled"]))
+        if growth:st["plans"][-1]["growth"]=growth
         st.pop("tickets",None)
         # Reservations released on reaching the target can leave numbering gaps.
         # A later target increase must not reuse a larger, already committed ID.
@@ -183,10 +186,14 @@ class Coordinator:
         plan={KEYS[k]:q["q"] for k,q in scheduled.items()}
         plan["_direct"]=list(self.cfg["channels"])
         plan["_platforms"]=self.cfg["platforms"]
+        query=scheduled[src]
+        target=query.get("target")
+        if src=="SearXNG" and target in ("YouTube","B站") and (not plan["_platforms"] or target in plan["_platforms"]):
+            plan["_platforms"]=[target]
         pages={k:q["page"] for k,q in scheduled.items()}
         where=dict(loop=lane["loop"],round=self.st["turn"])
         try:
-            raw,notes=self.fetch(plan,pages,PAGE_SIZE,[src])
+            raw,notes=self.fetch(plan,pages,4 if query.get("probe_only") else PAGE_SIZE,[src])
             if not isinstance(raw,(list,tuple)) or not isinstance(notes,(list,tuple)):raise ValueError
         except EVIDENCE_ERRORS+(subprocess.SubprocessError,RuntimeError) as exc:
             check_fatal(exc)
@@ -214,11 +221,17 @@ class Coordinator:
         attempt=lane.get("attempt",1)
         if attempt>=self.cfg.get("prefetch_pages",1) or note.get("note","").startswith("渠道失败"):return
         previous=lane["scheduled"][src]
+        if previous.get("probe_only"):return
         fresh=counts.get("unique",0)
         fraction=fresh/max(1,fresh+counts.get("duplicates",0))
         pages=lane.get("more",[])[:]
-        if fresh and fraction>=self.cfg["min_novelty"] and (src!="Agent Reach" or previous["page"]<3):
-            pages.append(dict(previous,page=previous["page"]+1,strategy="高新增续页"))
+        threshold=self.cfg["min_novelty"]
+        if previous.get("selective"):
+            threshold=max(threshold,.4)
+            if fresh<.08*counts.get("raw",0):fraction=0
+        if fresh and fraction>=threshold and (src!="Agent Reach" or previous["page"]<3):
+            pages.append(dict(previous,page=previous["page"]+1,
+                              strategy=previous["strategy"] if previous.get("target") else "高新增续页"))
         if not pages:return
         query=pages.pop(0)
         return dict(loop=lane["loop"],scheduled={src:query},attempt=attempt+1,more=pages)
@@ -394,6 +407,7 @@ class Coordinator:
         regulate=cfg.get("bulk",False) or bool(cfg.get("queue_high"))
         high,low=bounds["high"],bounds["low"]
         self.log("assignment",round=turn,branches=lanes,pending=mem.pending(),
+                 adjustment=adaptation.summary(s["plans"][-1].get("growth")),
                  waiting={k:len(v) for k,v in queues.items()},search_limits=search_limits)
         # Only clean records enter the checkpoint. Signed storyboard URLs stay here.
         cache={}
