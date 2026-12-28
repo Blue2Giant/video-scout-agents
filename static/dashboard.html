@@ -98,6 +98,7 @@ header {background:#fff; border-bottom:1px solid var(--line)}
 #curveStages button[aria-pressed="false"] small {color:inherit}
 #curveNote {background:#f6f9fb; border-top:1px solid #e7eff3; padding:9px 20px; display:flex; gap:4px 16px; justify-content:space-between; flex-wrap:wrap; color:var(--muted); font-size:12px}
 #curveDetail {color:var(--blue)}
+#curveRates {color:#126354; font-weight:650; font-variant-numeric:tabular-nums}
 #adjustment {padding:9px 20px; background:#ecf8f4; color:#126354; font-size:13px; overflow-wrap:anywhere}
 @media (max-width:840px) {
   #curveGrid {grid-template-columns:minmax(0,1fr); padding:4px 14px 12px; gap:10px}
@@ -435,7 +436,10 @@ footer {padding:16px 2px 24px; font-size:12px}
           <div id="curveStages"></div>
         </div>
       </div>
-      <div id="curveNote"><span id="curveDetail"></span><span id="curveHint">点击图例可隐藏或显示曲线，纵轴随之调整</span></div>
+      <div id="curveNote">
+        <span id="curveRates" title="有效链接率 = 有效链接 ÷ 搜索返回，去重新增率 = 去重入池 ÷ 有效链接"></span>
+        <span id="curveDetail"></span><span id="curveHint">点击图例可隐藏或显示曲线，纵轴随之调整</span>
+      </div>
       <div id="adjustment" hidden></div>
     </section>
     <section class="panel" id="collection" aria-label="已入选视频时长和分支账单">
@@ -668,6 +672,12 @@ function curveReadout() {
   const current = values[index], previous = values[index-1];
   const label = index ? '第 '+number(index)+' 轮' : '起点';
   set('curveRound',label);
+  const rates = full && previous && stages.includes(0);
+  $('curveRates').hidden = !rates;
+  if (rates) {
+    const [raw,valid,fresh] = current.slice(0,3).map((total,i)=>total-previous[i]);
+    set('curveRates',label+' · 有效链接率 '+portion(valid,raw)+' · 去重新增率 '+portion(fresh,valid));
+  }
   $('curvePlot').setAttribute('aria-valuenow',index);
   $('curvePlot').setAttribute('aria-valuetext',label+'，累计入选 '+number(current[9])+' 条');
   $('curveGuide').setAttribute('style','--at:'+x+'%');

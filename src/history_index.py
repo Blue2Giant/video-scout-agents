@@ -8,11 +8,11 @@ from source_index import Inventory
 from pathlib import Path
 
 from import_rows import InputError, iter_rows
-from verify import identity
+from verify import BILI_ID, identity
 
 RUN = re.compile(r"\d{8}-\d{6}-[0-9a-f]{6}")
 URL = re.compile(r"""(?<![\w./@-])(?:https?://|(?:www\.|m\.)?(?=youtu(?:be\.com|\.be)/|bilibili\.com/|vimeo\.com/))[^\s"'()<>，；。、【】（）,]+""",re.I)
-UID = re.compile(r"(?:(YouTube):([\w-]{11})|B站:((?:BV[A-Za-z0-9]{10}|av\d{1,14})(?:\?p=[1-9]\d{0,3})?)|央视:(?:VID[A-Za-z0-9]+|[a-f0-9]{32})|Vimeo:\d+|Olympics:[a-zA-Z0-9_-]+)",re.ASCII)
+UID = re.compile(r"(?:(YouTube):([\w-]{11})|B站:("+BILI_ID+r"(?:\?p=[1-9]\d{0,3})?)|央视:(?:VID[A-Za-z0-9]+|[a-f0-9]{32})|Vimeo:\d+|Olympics:[a-zA-Z0-9_-]+)",re.ASCII)
 HEADERS = {"youtubeid":"YouTube","youtubevideoid":"YouTube","ytid":"YouTube","youtube视频id":"YouTube",
            "bvid":"B站","bv号":"B站","b站id":"B站","vimeoid":"Vimeo","视频id":"auto","videoid":"auto"}
 
@@ -87,7 +87,7 @@ def row_ids(cells,columns):
         if i in columns:
             platform=columns[i]
             if platform=="auto":
-                if re.fullmatch(r"BV[A-Za-z0-9]{10}|av[0-9]{1,14}",text):platform="B站"
+                if re.fullmatch(BILI_ID,text):platform="B站"
                 elif re.fullmatch(r"[A-Za-z0-9_-]{11}",text):platform="YouTube"
             if uid:=valid_id(platform+":"+text):found.add(uid)
     return found

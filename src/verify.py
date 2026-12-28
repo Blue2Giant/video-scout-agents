@@ -6,6 +6,10 @@ from difflib import SequenceMatcher
 import requests
 from bs4 import BeautifulSoup
 
+# Search results can use the 15-digit AV alias of a BV detail page.
+# Share this grammar with the historical ID importer.
+BILI_ID = r"(?:BV[A-Za-z0-9]{10}|av[0-9]{1,15})"
+
 def clean(s):
     return re.sub(r"\s+"," ",html.unescape(re.sub(r"<[^>]{1,120}>","",str(s or "")))).strip()
 
@@ -27,7 +31,7 @@ def identity(url):
         if re.fullmatch(r"[\w-]{11}",i,flags=re.ASCII):
             return "YouTube",i,"https://www.youtube.com/watch?v="+i
     if h in {"bilibili.com","www.bilibili.com","m.bilibili.com"}:
-        m=re.fullmatch(r"/video/(BV[A-Za-z0-9]{10}|av[0-9]{1,14})",p)
+        m=re.fullmatch(r"/video/("+BILI_ID+r")",p)
         part=q.get("p",["1"])[0]
         if m and re.fullmatch("[1-9][0-9]{0,3}",part):
             suffix="?p="+part if part!="1" else ""

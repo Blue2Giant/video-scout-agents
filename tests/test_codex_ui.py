@@ -170,8 +170,10 @@ assert.equal(new Set($('curveLines').children.map(p=>p.attrs.stroke)).size,10);
 assert.equal(lines().length,10);
 assert(lines().every(d=>d.startsWith('M0.00 300.00') && d.split('L').length===4));
 assert.equal($('curveStages').children[0].children[3].textContent,'+180');
+assert.equal($('curveRates').textContent,'第 3 轮 · 有效链接率 51.1% · 去重新增率 48.9%');
 $('curvePlot').onkeydown({key:'ArrowLeft',preventDefault(){}});
 assert.equal($('curveRound').textContent,'第 2 轮');
+assert.equal($('curveRates').textContent,'第 2 轮 · 有效链接率 51.7% · 去重新增率 40.3%');
 assert.equal(read()[0],'180');
 assert.equal($('curveStages').children[0].children[3].textContent,'+120');
 $('curveLoop').value='2';$('curveLoop').onchange();
@@ -190,7 +192,10 @@ assert.equal(lines().filter(Boolean).length,10);
 renderCurve({...latest,job:'B',vision:'metadata',round:1});
 assert.deepEqual(read(),['360','184','90','80','54','46','20']);
 renderCurve({...latest,job:'C'});
+assert($('curveRates').hidden);
 assert(!lines().some(Boolean)); // missing history must not invent earlier values
+renderCurve({...latest,job:'D',round:1,funnel:{}});
+assert.equal($('curveRates').textContent,'第 1 轮 · 有效链接率 — · 去重新增率 —');
 renderCurve({job:'legacy'});
 assert($('retention').hidden);
 """)

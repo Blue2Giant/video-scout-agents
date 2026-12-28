@@ -161,6 +161,12 @@ class Memory:
             # stock even if the next job has no exclusion file of its own.
             self.db.execute("""UPDATE pool SET state='pending',job=prior_job,prior_job=NULL
                         WHERE space=? AND state='历史排除' AND job!=?""",(self.space,self.job))
+            # Older jobs saved the verified AV alias in the page evidence but
+            # only indexed the BV URL they found. Preserve the exact part.
+            self.db.execute("""INSERT OR IGNORE INTO aliases(space,uid)
+                SELECT space,json_extract(data,'$.page_alias') FROM pool
+                WHERE space=? AND state='入选' AND uid GLOB 'B站:BV*'
+                  AND json_extract(data,'$.page_alias') GLOB 'B站:av[0-9]*'""",(self.space,))
 
     def save(self,state):
         # Only the active wave is mutable. Archive completed waves exactly once.
@@ -554,7 +560,10 @@ class Memory:
                     (self.job,row["status"],encode(row),time.time(),won,_name(row.get("author")),
                      self.space,row["origin_uid"]))
         if won:
-            for uid in (row["uid"],row["origin_uid"]):
+            ids={row["uid"],row["origin_uid"]}
+            if row.get("page_alias") and row["uid"].startswith("B站:BV"):
+                ids.add(row["page_alias"])
+            for uid in ids:
                 self.db.execute("INSERT OR IGNORE INTO aliases VALUES(?,?)",(self.space,uid))
             self.db.execute("INSERT INTO accepted VALUES(?,?,?,?,?,?,?)",
                 (self.space,row["uid"],self.job,row["seconds"],row["title"],row["author"],row["url"]))
