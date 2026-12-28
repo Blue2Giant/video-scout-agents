@@ -160,6 +160,7 @@ def classify(cfg,team,mem,verified,limited=None,log=None):
     works=works_index.load(mem) if cfg.get("work_filter") else None
     eligible=[]
     for row in rows:
+        row["page_passed"]=row["status"]=="原页通过"
         criteria(cfg,row)
         if row["status"]!="原页通过":continue
         if channel_excluded(cfg,mem,row):continue

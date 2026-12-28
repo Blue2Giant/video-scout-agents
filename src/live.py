@@ -6,6 +6,7 @@ from pathlib import Path
 import json, secrets, threading, time, webbrowser
 from meter import LIMITS, attributable, is_uncapped
 from standalone import public_stage_workers
+import funnel
 
 ROOT=Path(__file__).resolve().parents[1]
 NAMES=dict(export="阶段导出",planner="规划",reviewer="元数据初审",auditor="画面复审",arbitrator="重复仲裁")
@@ -285,6 +286,10 @@ class Panel:
         g=s["progress"]
         before=g["seconds"]
         p=s["planner"]
+        if t=="ledger" and "funnel" in e:
+            s["funnel"]=funnel.public(e["funnel"])
+        elif t in ("retrieval","gate") and "funnel" in s:
+            s["funnel"].update(funnel.public(e.get("funnel")))
         if e.get("round"):s["round"]=e["round"]
         if "usage" in e:s["usage"]=_usage(e["usage"])
         for k in ("count","seconds"):

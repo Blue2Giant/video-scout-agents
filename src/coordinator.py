@@ -53,8 +53,9 @@ def fair_slots(ready, occupied, limit, cursors, stage, loops):
 
 
 class Coordinator:
-    def __init__(self,cfg,st,mem,team,index,log,progress,checkpoint,fetch,verify,sampler,visual,stop=None,on_accept=None):
+    def __init__(self,cfg,st,mem,team,index,log,progress,checkpoint,fetch,verify,sampler,visual,funnel,stop=None,on_accept=None):
         self.stop=stop
+        self.funnel=funnel
         self.on_accept=on_accept
         self.cfg,self.st,self.mem,self.team,self.index=cfg,st,mem,team,index
         self.log,self.progress,self.checkpoint=log,progress,checkpoint
@@ -242,6 +243,7 @@ class Coordinator:
         s.update(stats=stats,completed=completed)
         s["tickets"][src]=remaining
         self.log("retrieval",round=s["turn"],loop=num,pages={src:query["page"]},
+                 funnel=self.funnel.search(probe,num,counts["raw"],counts["unique"]+counts["duplicates"],counts["unique"]),
                  channels=[note],pending=mem.pending(),probe=probe,q=query["q"],
                  page=query["page"],strategy=query["strategy"],**counts)
 
@@ -325,6 +327,7 @@ class Coordinator:
         if accepted and fp:
             with self.index_lock:self.index.add(row["uid"],fp[1])
         self.log("gate",loop=lane,progress=self.progress(),pending=mem.pending(),checked=len(s["records"]),
+                 funnel=self.funnel.submit(row),
                  n=row["n"],result="历史重复" if row["status"]=="历史排除" else row["status"],won=int(accepted),probe=row["probe"],
                  seconds=row.get("seconds",0) if accepted else 0,platform=row.get("platform",""),author=row.get("author",""))
         self.checkpoint()

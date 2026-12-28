@@ -18,7 +18,8 @@ class Element {
   }
   get childElementCount(){return this.children.length}
   get lastElementChild(){return this.children.at(-1)}
-  append(...xs){this.children.push(...xs)}
+  append(...xs){for(const x of xs) if(x instanceof Element)x.parentElement=this;this.children.push(...xs)}
+  remove(){this.parentElement.children=this.parentElement.children.filter(x=>x!==this)}
   replaceChildren(...xs){this.children=xs}
   checkValidity(){return true}
   querySelector(q){return this.nodes[q]??=new Element()}
@@ -152,4 +153,29 @@ function distributionVisible(update){
   renderMonitor({...state,...update});
   return !$('workerLoad').hidden;
 }
+""")
+
+
+def test_curve_switches_attribution_zoom_and_metadata_mode():
+    run("dashboard", "$('seek').oninput", r"""
+const data={raw:180,valid:92,fresh:45,checked:40,page:27,initial:23,frames:19,distinct:15,visual:12,accepted:10};
+latest={job:'A',loops:[{loop:1},{loop:2}],vision:'strict',funnel:{1:data,2:data}};
+const points=()=>$('curveStages').children.map(el=>el.children[0].textContent);
+renderCurve(latest);
+assert.deepEqual(points(),['360','184','90','80','54','46','38','30','24','20']);
+assert.match($('curveDetail').textContent,/去掉 94 条重复/);
+$('curveLoop').value='2';$('curveLoop').onchange();
+assert.equal(points()[0],'180');
+assert.equal($('curveStages').children[2].children[2].textContent,'48.9%');
+$('curveStages').children[6].onfocus();
+assert.match($('curveDetail').textContent,/预览画面/);
+$('curveView').onclick();
+assert.deepEqual(points(),['40','27','23','19','15','12','10']);
+renderCurve({...latest,job:'B',vision:'metadata'});
+assert.deepEqual(points(),['360','184','90','80','54','46','20']);
+renderCurve({...latest,job:'C',funnel:{0:data,1:data}});
+assert(!$('curveTotal').textContent.includes('入选率'));
+assert.match($('curveDetail').textContent,/复用库存/);
+renderCurve({job:'legacy'});
+assert($('retention').hidden);
 """)

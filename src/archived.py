@@ -8,6 +8,7 @@ from pathlib import Path
 import sqlite3
 
 import history_index
+import funnel
 import interim
 import live
 from meter import committed_usage
@@ -122,6 +123,18 @@ def _database(root,job,cfg,s):
         for key,field in (("won","count"),("collected","seconds"),("checked","checked"),
                           ("pending","pending"),("inflight","inflight")):
             if key in info:g[field]=info[key]
+        # A long job may have no ledger in the retained tail of the trace.
+        # Rebuild older or stale projections once, inside this same read transaction.
+        try:
+            raw=db.execute("SELECT coalesce(sum(raw),0) FROM probes WHERE job=?",(job,)).fetchone()[0]
+            if ("funnel" not in s or sum(r["raw"] for r in s["funnel"].values())!=raw
+                    or sum(r["checked"] for r in s["funnel"].values())!=g["checked"]):
+                queries=(dict(id=i,loop=lane,rows=n,valid=v,fresh=f) for i,lane,n,v,f in db.execute(
+                    "SELECT id,lane,raw,valid,fresh FROM probes WHERE job=?",(job,)))
+                records=(json.loads(r[0]) for r in db.execute("SELECT data FROM results WHERE job=?",(job,)))
+                s["funnel"]=funnel.public(funnel.Funnel(s["vision"],queries,records).rows)
+        except (*BAD,sqlite3.Error):
+            pass  # Older archives may lack the probe or result tables.
         s["round"]=info["turn"]
         if info["has_history"]:s["history"].update(status="ready",indexed=info["indexed"])
         return info
@@ -212,8 +225,14 @@ def _read(root,job,versions):
     s["round"]=cp.get("round",report.get("rounds",s["round"]))
     s["stop"]=cp.get("stop") or s["stop"] or report.get("stop") or ""
     _usage(s,cp,report)
+    if "funnel" not in s:
+        saved=cp.get("funnel",report.get("funnel"))
+        if saved is not None:s["funnel"]=funnel.public(saved)
     try:info=_database(root,job,cfg,s)
     except (*BAD,sqlite3.Error):info={}
+    if "funnel" in s and any(sum(r[k] for r in s["funnel"].values())!=g[field]
+                             for k,field in (("checked","checked"),("accepted","count"))):
+        s.pop("funnel")
     s["usage_known"]=s["usage"].get("tokens") is not None
     s["can_resume"]=bool(original and info)
     if info.get("stop"):s["stop"]=info["stop"]

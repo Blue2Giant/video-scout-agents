@@ -1,6 +1,7 @@
 """Export public dashboard snapshots to a self-contained, network-free replay."""
 import json
 from pathlib import Path
+import funnel
 
 
 _TEMPLATE = Path(__file__).resolve().parents[1] / "static" / "dashboard.html"
@@ -37,6 +38,8 @@ def _public(frame):
     if frame.get("mode") == "demo":
         data["provider"] = "offline-demo"
     data["goal"] = _fields(frame.get("goal", {}), "count total_seconds")
+    if "funnel" in frame:
+        data["funnel"] = funnel.public(frame["funnel"])
     data["progress"] = _fields(frame.get("progress", {}),
         "count seconds checked pending inflight duplicates resumed restoring previous_count previous_seconds added_count added_seconds")
     data["recent_win"] = _fields(frame.get("recent_win", {}), "n loop time platform seconds")

@@ -31,6 +31,8 @@ def test_job_snapshot_readonly_cached_projection(tmp_path):
     assert s["mode"]=="archive" and s["can_resume"] and s["lifecycle"]=="completed"
     assert (s["job"],s["round"],s["goal"]["count"])==(JOB,1,1)
     assert s["progress"]["seconds"]==65 and s["progress"]["count"]==1
+    assert s["funnel"]["1"]["initial"]==s["funnel"]["1"]["accepted"]==1
+    assert s["funnel"]["1"]["frames"]==0
     assert s["loops"][0]["seconds"]==65 and not s["loops"][0]["running"]
     assert not any(t["active"] or t["waiting"] for t in s["tools"])
     assert s["events"] and s["csv"] and s["stage"] and not s["xlsx"]
@@ -75,6 +77,7 @@ def test_crash_recovers_durable_counts_and_ledger(tmp_path):
     assert s["status"]=="interrupted" and s["lifecycle"]=="interrupted"
     assert s["progress"]["seconds"]==65 and s["progress"]["checked"]==1
     assert not s["trace_complete"] and s["can_resume"]
+    assert s["funnel"]["1"]["page"]==s["funnel"]["1"]["accepted"]==1
     assert s["usage"]["reserved_tokens"]==1100 and s["usage"]["reserved_usd"]==.05
     assert s["usage"]["reserved"]==1
 

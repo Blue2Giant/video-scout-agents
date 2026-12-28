@@ -23,6 +23,15 @@ def test_panel_and_archive(monkeypatch,tmp_path):
     assert s["progress"]["count"]==sum(x["won"] for x in s["loops"])==3
     assert s["progress"]["checked"]==sum(x["checked"] for x in s["loops"])==len(r["records"])
     assert s["progress"]["duplicates"]==r["stats"]["duplicates"]
+    assert s["funnel"]==r["funnel"]==json.loads((root/"checkpoint.json").read_text())["funnel"]
+    total=lambda key:sum(row[key] for row in s["funnel"].values())
+    assert total("raw")==r["stats"]["raw"]
+    assert total("valid")==r["stats"]["unique"]+r["stats"]["duplicates"]
+    assert total("fresh")==r["stats"]["unique"]
+    assert total("checked")==total("page")==len(r["records"])
+    assert total("frames")==total("distinct")==total("visual")==total("accepted")==3
+    assert all(sum(x["accepted"] for x in snap.get("funnel",{}).values())==snap["progress"]["count"]
+               for snap in snapshots)
     assert s["usage"]["tokens"]==r["usage"]["tokens"] and s["usage"]["reserved"]==0
     assert [row["loop"] for row in s["usage"]["lanes"]]==[0,1,2,3]
     assert sum(row["tokens"] for row in s["usage"]["lanes"])==s["usage"]["tokens"]
@@ -34,6 +43,7 @@ def test_panel_and_archive(monkeypatch,tmp_path):
     assert all(0<=tool["active"]<=tool["limit"] for st in snapshots for tool in st["tools"])
     assert any(row["loop"]>0 for row in r["usage"]["calls"] if row["role"]=="auditor")
     html=offline(root).read_text()
+    assert json.loads(html.split('id="recording">')[1].split("</script>")[0])[-1]["funnel"]==s["funnel"]
     for private in ("private-gateway","/api/state","/result.xlsx","api_key","data:image/jpeg"):
         assert private not in html and private not in json.dumps(snapshots)
     assert "connect-src 'none'" in html

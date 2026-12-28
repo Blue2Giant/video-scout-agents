@@ -3,6 +3,7 @@ from datetime import datetime
 import sqlite3, threading, time, signal
 import cli_config, capacity, history_index
 from coordinator import Coordinator
+from funnel import Funnel
 from collections import Counter
 from pathlib import Path
 import math,fcntl
@@ -157,7 +158,8 @@ def loop(cfg,folder,mem,billing,team_factory,fetch,verify,sampler,observer,input
                     reserved_tokens=row["reserved_tokens"]) for row in usage["lanes"]]
         dump(folder/"checkpoint.json",dict(config=cfg,phase=st["phase"],round=st["turn"],stop=stop_reason,
             inflight=sum(len(j["items"]) for j in st.get("jobs",{}).values()),
-            checked=len(records),progress=now,pending=mem.pending(),lanes=lanes if attributable(usage) else [],
+            checked=len(records),progress=now,pending=mem.pending(),funnel=funnel.rows,
+            lanes=lanes if attributable(usage) else [],
             confirmed_tokens=usage["tokens"],reserved_tokens=usage["reserved_tokens"],
             tokens=usage["tokens"]+usage["reserved_tokens"],usd=round(usage["usd"]+usage["reserved_usd"],10)))
     prior=[]
@@ -170,7 +172,9 @@ def loop(cfg,folder,mem,billing,team_factory,fetch,verify,sampler,observer,input
             prior.append(dict(loop=num,checked=len(done),won=sum(r["status"]=="入选" for r in done),
                               seconds=sum(r["seconds"] for r in done if r["status"]=="入选"),
                               raw=sum(r["rows"] for r in probes),fresh=sum(r["fresh"] for r in probes)))
+    funnel=Funnel(cfg["vision"],queries,records)
     log("ledger",usage=meter.snapshot(),progress=progress(),checked=len(records),pending=mem.pending(),
+        funnel={key:row.copy() for key,row in funnel.rows.items()},
         prior=prior,queries=queries[-60:],query_count=len(queries),duplicates=st["stats"].get("duplicates",0),
         existing_duplicates=st["stats"].get("existing_duplicates",0),
         history_rejected=sum(r["status"]=="历史排除" for r in records))
@@ -189,7 +193,7 @@ def loop(cfg,folder,mem,billing,team_factory,fetch,verify,sampler,observer,input
             team.stop=stop
             team.set_parallelism(cfg)
         reason=Coordinator(cfg,st,mem,team,VisualIndex(mem),log,progress,checkpoint,
-                           fetch,verify,sampler,visual,stop=stop,
+                           fetch,verify,sampler,visual,funnel,stop=stop,
                            on_accept=outputs.accepted if outputs else None).run()
     except StopBudget as e:reason=str(e)
     except Exception as e:
@@ -213,7 +217,7 @@ def loop(cfg,folder,mem,billing,team_factory,fetch,verify,sampler,observer,input
     checkpoint(reason)
     records.sort(key=lambda x:x["n"])
     result=dict(config=cfg,provider=cfg["provider"],model=cfg["model"],completed=datetime.now().astimezone().isoformat(timespec="seconds"),
-               status=progress(),stop=reason,history=baseline,supply=mem.supply(),diversity=mem.diversity(),channels=mem.queries(),stats=dict(stats),plans=st["plans"],usage=meter.summary(),
+               status=progress(),stop=reason,funnel=funnel.rows,history=baseline,supply=mem.supply(),diversity=mem.diversity(),channels=mem.queries(),stats=dict(stats),plans=st["plans"],usage=meter.summary(),
                records=records,selected=[a["n"] for a in records if a["status"]=="入选"],rounds=st["turn"],memory=mem.space)
     dump(folder/"report.json",result)
     if error and after_pause:
